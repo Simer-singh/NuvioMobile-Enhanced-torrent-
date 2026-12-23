@@ -2159,6 +2159,7 @@
     <string name="auth_sign_out_failed">Sign-out failed</string>
     <string name="auth_notice_signed_out">You have been signed out of Nuvio. Please sign in again.</string>
     <string name="auth_sign_up_failed">Sign-up failed</string>
+    <string name="auth_supabase_not_configured">Account service is not configured. Please set NUVIO_SUPABASE_URL and NUVIO_SUPABASE_ANON_KEY in local.properties or environment variables.</string>
     <string name="catalog_load_failed">Unable to load catalog items.</string>
     <string name="continue_watching_up_next">Next Up</string>
     <string name="continue_watching_up_next_episode">Next Up • S%1$d E%2$d</string>

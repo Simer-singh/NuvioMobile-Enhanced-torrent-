@@ -64,7 +64,7 @@ object AuthRepository {
             if (!SupabaseProvider.isConfigured()) {
                 log.e { "Supabase backend URL or anon key is empty; account login is unavailable in this build" }
                 if (AuthStorage.loadAnonymousUserId() == null) {
-                    _error.value = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+                    _error.value = getString(Res.string.auth_supabase_not_configured)
                     _state.value = AuthState.Unauthenticated
                 }
                 return@launch
@@ -160,7 +160,7 @@ object AuthRepository {
     suspend fun signUpWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
         if (!SupabaseProvider.isConfigured()) {
-            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            val message = getString(Res.string.auth_supabase_not_configured)
             _error.value = message
             return Result.failure(IllegalStateException(message))
         }
@@ -189,7 +189,7 @@ object AuthRepository {
     suspend fun signInWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
         if (!SupabaseProvider.isConfigured()) {
-            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            val message = getString(Res.string.auth_supabase_not_configured)
             _error.value = message
             return Result.failure(IllegalStateException(message))
         }
@@ -327,6 +327,11 @@ object AuthRepository {
 
     suspend fun deleteAccount(): Result<Unit> = try {
         _error.value = null
+        if (!SupabaseProvider.isConfigured()) {
+            val message = getString(Res.string.auth_supabase_not_configured)
+            _error.value = message
+            return Result.failure(IllegalStateException(message))
+        }
         val accountUserId = (state.value as? AuthState.Authenticated)?.userId
         SupabaseProvider.client.functions.invoke("delete-account")
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)

@@ -63,6 +63,10 @@ object DeviceLinkAuthRepository {
     @OptIn(ExperimentalUuidApi::class)
     fun start() {
         if (_state.value is DeviceLinkAuthState.Starting || _state.value is DeviceLinkAuthState.Waiting) return
+        if (!SupabaseProvider.isConfigured()) {
+            _state.value = DeviceLinkAuthState.Failed(DeviceLinkAuthFailure.Start)
+            return
+        }
 
         activeJob?.cancel()
         activeJob = scope.launch {

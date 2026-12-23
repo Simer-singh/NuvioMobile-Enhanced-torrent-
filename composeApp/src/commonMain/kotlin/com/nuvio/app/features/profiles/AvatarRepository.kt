@@ -195,7 +195,7 @@ object AvatarRepository {
             memberCatalog = coroutineScope {
                 remote.map { item ->
                     async { loadMemberAvatar(item) }
-                }.awaitAll().filterNotNull()
+                }.awaitAll().mapNotNull { it }
             }.sortedWith(compareBy({ it.category }, { it.sortOrder }))
             publishCatalog()
         } catch (error: CancellationException) {
@@ -214,13 +214,12 @@ object AvatarRepository {
                 ?: SupabaseProvider.client.storage[MemberAvatarBucket]
                     .downloadAuthenticated(item.storagePath)
                     .let { bytes -> MemberAssetStorage.saveProfileAvatar(cacheKey, bytes) }
-                ?: return null
-            item.toAvatarCatalogItem(localImageUrl)
+            item.toAvatarCatalogItem(localImageUrl ?: "")
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             log.w(error) { "Unable to load supporter avatar ${item.id}" }
-            null
+            item.toAvatarCatalogItem("")
         }
     }
 
