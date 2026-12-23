@@ -376,27 +376,29 @@ private fun rememberBlurredBackground(model: String?): ImageBitmap? {
             .softwareBitmap()
             .build()
         val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return@LaunchedEffect
-        blurred = runCatching {
-            val bitmap = loadedBackdropImageBitmap(result)
-            if (bitmap != null) {
-                blurBitmap(density, bitmap.width.toFloat(), bitmap.height.toFloat()) { size ->
-                    drawImage(
-                        image = bitmap,
-                        srcOffset = IntOffset.Zero,
-                        srcSize = IntSize(bitmap.width, bitmap.height),
-                        dstOffset = IntOffset.Zero,
-                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                        filterQuality = FilterQuality.Low,
-                    )
+        blurred = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                val bitmap = loadedBackdropImageBitmap(result)
+                if (bitmap != null) {
+                    blurBitmap(density, bitmap.width.toFloat(), bitmap.height.toFloat()) { size ->
+                        drawImage(
+                            image = bitmap,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(bitmap.width, bitmap.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            filterQuality = FilterQuality.Low,
+                        )
+                    }
+                } else {
+                    val painter: Painter = result.image.asPainter(context)
+                    val intrinsic = painter.intrinsicSize
+                    blurBitmap(density, intrinsic.width, intrinsic.height) { size ->
+                        with(painter) { draw(size) }
+                    }
                 }
-            } else {
-                val painter: Painter = result.image.asPainter(context)
-                val intrinsic = painter.intrinsicSize
-                blurBitmap(density, intrinsic.width, intrinsic.height) { size ->
-                    with(painter) { draw(size) }
-                }
-            }
-        }.getOrNull()
+            }.getOrNull()
+        }
     }
     return blurred
 }

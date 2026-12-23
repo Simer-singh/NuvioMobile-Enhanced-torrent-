@@ -120,7 +120,11 @@ object ServerConnectionController {
                 )
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                com.nuvio.app.core.logging.InAppLogger.warn(
+                    "Auth/ServerConnection",
+                    "Server switch/reset failed: ${error.message ?: error::class.simpleName}",
+                )
                 _state.update { it.copy(isSwitching = false, switchFailure = ServerSwitchFailure.Restart) }
             }
         }

@@ -36,6 +36,8 @@ object InAppLogger {
     val maxRetainedEntries: Int = DEFAULT_MAX_LOG_LINES
 
     private val maxLines = DEFAULT_MAX_LOG_LINES
+    private val bufferLock = kotlinx.atomicfu.locks.SynchronizedObject()
+    private val ringBuffer = ArrayDeque<InAppLogEntry>(64)
     private val _entries = MutableStateFlow<List<InAppLogEntry>>(emptyList())
     private val _lines = MutableStateFlow<List<String>>(emptyList())
 
@@ -143,27 +145,27 @@ object InAppLogger {
         return if (message.isBlank()) type else "$type: $message"
     }
 
-    fun dump(): String = entries.value.joinToString(separator = "\n") { it.line }
+    fun dump(): String = kotlinx.atomicfu.locks.synchronized(bufferLock) {
+        ringBuffer.joinToString(separator = "\n") { it.line }
+    }
 
     fun clear() {
+        kotlinx.atomicfu.locks.synchronized(bufferLock) {
+            ringBuffer.clear()
+        }
         _entries.value = emptyList()
-        syncLines(emptyList())
+        _lines.value = emptyList()
     }
 
     private fun appendEntry(entry: InAppLogEntry) {
-        _entries.update { current ->
-            val updated = if (current.size < maxLines) {
-                current + entry
-            } else {
-                current.drop(current.size - maxLines + 1) + entry
+        val snapshot = kotlinx.atomicfu.locks.synchronized(bufferLock) {
+            if (ringBuffer.size >= maxLines) {
+                ringBuffer.removeFirst()
             }
-            syncLines(updated)
-            updated
+            ringBuffer.addLast(entry)
+            ringBuffer.toList()
         }
-    }
-
-    private fun syncLines(entries: List<InAppLogEntry>) {
-        _lines.value = entries.map { it.line }
+        _entries.value = snapshot
     }
 
     private fun deriveCategory(tag: String): String {

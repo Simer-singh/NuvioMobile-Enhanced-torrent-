@@ -24,7 +24,7 @@ object SubtitleFileCache {
 
     private var appContext: Context? = null
     private val okHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.nuvio.app.core.network.SharedOkHttpClient.base.newBuilder()
             .dns(com.nuvio.app.core.network.NuvioDns)
             .addInterceptor(NetworkErrorInterceptor())
             .addInterceptor(SentryNetworkBreadcrumbInterceptor())

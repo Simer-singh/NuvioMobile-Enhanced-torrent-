@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
@@ -28,7 +30,7 @@ private const val LogTag = "App/StartupPreload"
 private const val SlowPreloadWarningMs = 6_000L
 
 object StartupPreloader {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Deferred<Unit>? = null
 
     val isComplete: Boolean
@@ -45,18 +47,19 @@ object StartupPreloader {
     private fun start(): Deferred<Unit> = scope.async {
         val started = TimeSource.Monotonic.markNow()
         step("profiles") { ProfileRepository.loadCachedProfiles() }
-        withContext(Dispatchers.IO) {
-            step("library") { LibraryRepository.ensureLoaded() }
-            step("watched") { WatchedRepository.ensureLoaded() }
-            step("watchProgress") { WatchProgressRepository.ensureLoaded() }
-            step("continueWatching") { ContinueWatchingPreferencesRepository.ensureLoaded() }
-            step("playerSettings") { PlayerSettingsRepository.ensureLoaded() }
-            step("p2pSettings") { P2pSettingsRepository.ensureLoaded() }
-            step("servers") { ServerRepository.ensureLoaded() }
-            step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() }
-            step("releaseNotifications") { EpisodeReleaseNotificationsRepository.ensureLoaded() }
-            step("liveTv") { LiveTvRepository.ensureLoaded() }
-            step("homeSnapshot") { HomeRepository.preloadSnapshot() }
+        coroutineScope {
+            launch { step("addons") { com.nuvio.app.features.addons.AddonRepository.initialize() } }
+            launch { step("library") { LibraryRepository.ensureLoaded() } }
+            launch { step("watched") { WatchedRepository.ensureLoaded() } }
+            launch { step("watchProgress") { WatchProgressRepository.ensureLoaded() } }
+            launch { step("continueWatching") { ContinueWatchingPreferencesRepository.ensureLoaded() } }
+            launch { step("playerSettings") { PlayerSettingsRepository.ensureLoaded() } }
+            launch { step("p2pSettings") { P2pSettingsRepository.ensureLoaded() } }
+            launch { step("servers") { ServerRepository.ensureLoaded() } }
+            launch { step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() } }
+            launch { step("releaseNotifications") { EpisodeReleaseNotificationsRepository.ensureLoaded() } }
+            launch { step("liveTv") { LiveTvRepository.ensureLoaded() } }
+            launch { step("homeSnapshot") { HomeRepository.preloadSnapshot() } }
         }
         InAppLogger.info(LogTag, "preloaded in ${started.elapsedNow().inWholeMilliseconds}ms")
     }.also { job = it }

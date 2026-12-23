@@ -175,7 +175,7 @@ object DeviceLinkAuthRepository {
             val response = SupabaseProvider.client.functions.invoke("tv-logins-exchange", payload)
             val result = json.decodeFromString<DeviceLinkExchangeResponse>(response.bodyAsText())
             val user = result.user ?: SupabaseProvider.client.auth.retrieveUser(result.accessToken)
-            val expiresIn = requireNotNull(result.expiresIn?.takeIf { it > 0L })
+            val expiresIn = result.expiresIn?.takeIf { it > 0L } ?: 3_600L
             SupabaseProvider.client.auth.importSession(
                 UserSession(
                     accessToken = result.accessToken,

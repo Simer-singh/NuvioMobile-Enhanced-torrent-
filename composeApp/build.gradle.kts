@@ -97,6 +97,11 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
+        fun propOrEnv(key: String, fallback: String = ""): String =
+            props.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: System.getenv(key)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: fallback
+
         outDir.resolve("com/nuvio/app/features/trakt").apply {
             mkdirs()
             resolve("TraktConfig.kt").writeText(
@@ -104,9 +109,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.trakt
                 |
                 |object TraktConfig {
-                |    const val CLIENT_ID = "${props.getProperty("TRAKT_CLIENT_ID", "")}" 
-                |    const val CLIENT_SECRET = "${props.getProperty("TRAKT_CLIENT_SECRET", "")}" 
-                |    const val REDIRECT_URI = "${props.getProperty("TRAKT_REDIRECT_URI", "nuvio://auth/trakt")}" 
+                |    const val CLIENT_ID = "${propOrEnv("TRAKT_CLIENT_ID")}" 
+                |    const val CLIENT_SECRET = "${propOrEnv("TRAKT_CLIENT_SECRET")}" 
+                |    const val REDIRECT_URI = "${propOrEnv("TRAKT_REDIRECT_URI", "nuvio://auth/trakt")}" 
                 |}
                 """.trimMargin()
             )
@@ -119,9 +124,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.simkl
                 |
                 |object SimklConfig {
-                |    const val CLIENT_ID = "${props.getProperty("SIMKL_CLIENT_ID", "")}"
-                |    const val REDIRECT_URI = "${props.getProperty("SIMKL_REDIRECT_URI", "nuvio://auth/simkl")}"
-                |    const val APP_NAME = "${props.getProperty("SIMKL_APP_NAME", "nuvio")}"
+                |    const val CLIENT_ID = "${propOrEnv("SIMKL_CLIENT_ID")}"
+                |    const val REDIRECT_URI = "${propOrEnv("SIMKL_REDIRECT_URI", "nuvio://auth/simkl")}"
+                |    const val APP_NAME = "${propOrEnv("SIMKL_APP_NAME", "nuvio")}"
                 |}
                 """.trimMargin()
             )
@@ -134,7 +139,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.mdblist
                 |
                 |object MdbListConfig {
-                |    const val CLIENT_ID = "${props.getProperty("MDBLIST_CLIENT_ID", "")}"
+                |    const val CLIENT_ID = "${propOrEnv("MDBLIST_CLIENT_ID")}"
                 |}
                 """.trimMargin()
             )
@@ -147,7 +152,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.player.skip
                 |
                 |object IntroDbConfig {
-                |    const val URL = "${props.getProperty("INTRODB_API_URL", "")}" 
+                |    const val URL = "${propOrEnv("INTRODB_API_URL")}" 
                 |}
                 """.trimMargin()
             )
@@ -160,9 +165,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.details
                 |
                 |object ImdbEpisodeRatingsConfig {
-                |    const val IMDB_RATINGS_API_BASE_URL = "${props.getProperty("IMDB_RATINGS_API_BASE_URL", "")}"
-                |    const val IMDB_TAPFRAME_API_BASE_URL = "${props.getProperty("IMDB_TAPFRAME_API_BASE_URL", "")}"
-                |    const val OMDB_API_KEY = "${props.getProperty("OMDB_API_KEY", "")}"
+                |    const val IMDB_RATINGS_API_BASE_URL = "${propOrEnv("IMDB_RATINGS_API_BASE_URL")}"
+                |    const val IMDB_TAPFRAME_API_BASE_URL = "${propOrEnv("IMDB_TAPFRAME_API_BASE_URL")}"
+                |    const val OMDB_API_KEY = "${propOrEnv("OMDB_API_KEY")}"
                 |}
                 """.trimMargin()
             )
@@ -175,7 +180,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.debrid
                 |
                 |object PremiumizeConfig {
-                |    const val CLIENT_ID = "${props.getProperty("PREMIUMIZE_CLIENT_ID", "")}"
+                |    const val CLIENT_ID = "${propOrEnv("PREMIUMIZE_CLIENT_ID")}"
                 |}
                 """.trimMargin()
             )

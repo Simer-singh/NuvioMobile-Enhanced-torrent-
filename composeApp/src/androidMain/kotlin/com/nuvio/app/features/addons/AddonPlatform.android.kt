@@ -80,6 +80,16 @@ actual object AddonStorage {
             ?.putString("${addonEnabledStatesKey}_$profileId", payload)
             ?.apply()
     }
+
+    actual fun hasSeededDefaultAddons(profileId: Int): Boolean =
+        preferences?.getBoolean("default_addons_seeded_$profileId", false) ?: false
+
+    actual fun markDefaultAddonsSeeded(profileId: Int) {
+        preferences
+            ?.edit()
+            ?.putBoolean("default_addons_seeded_$profileId", true)
+            ?.apply()
+    }
 }
 
 private fun parseEnabledStateLine(line: String): Pair<String, Boolean>? {
@@ -94,6 +104,7 @@ private fun parseEnabledStateLine(line: String): Pair<String, Boolean>? {
 
 internal object AddonHttpClientProvider {
     private const val cacheSizeBytes = 50L * 1024L * 1024L
+    @Volatile
     private var client = buildAddonHttpClient()
 
     fun initialize(context: Context) {
@@ -111,16 +122,17 @@ internal object AddonHttpClientProvider {
 
 private val addonDispatcher = Dispatcher().apply {
     maxRequests = 128
-    maxRequestsPerHost = 8
+    maxRequestsPerHost = 12
 }
 
 private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
     SharedOkHttpClient.base.newBuilder()
         .dispatcher(addonDispatcher)
         .dns(IPv4FirstDns())
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .addInterceptor { chain ->

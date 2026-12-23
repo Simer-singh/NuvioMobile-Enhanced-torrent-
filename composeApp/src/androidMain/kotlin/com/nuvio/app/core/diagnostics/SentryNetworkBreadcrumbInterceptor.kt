@@ -80,11 +80,15 @@ class SentryNetworkBreadcrumbInterceptor : Interceptor {
     }
 
     private fun scrubbedUrl(url: HttpUrl): String =
-        url.newBuilder()
-            .query(null)
-            .fragment(null)
-            .build()
-            .toString()
+        if (url.query == null && url.fragment == null) {
+            url.toString()
+        } else {
+            url.newBuilder()
+                .query(null)
+                .fragment(null)
+                .build()
+                .toString()
+        }
 
     private fun elapsedMs(startedAtNs: Long): Long =
         (System.nanoTime() - startedAtNs) / 1_000_000L

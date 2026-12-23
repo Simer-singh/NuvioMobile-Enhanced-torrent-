@@ -3,8 +3,9 @@ package com.nuvio.app.core.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 
 internal val LocalPosterCardStyleState = staticCompositionLocalOf<State<PosterCardStyleUiState>?> { null }
@@ -13,11 +14,15 @@ internal val LocalShowCatalogAccentState = staticCompositionLocalOf<State<Boolea
 
 @Composable
 internal fun SharedCardStylesProvider(content: @Composable () -> Unit) {
-    PosterCardStyleRepository.ensureLoaded()
-    CardDepthStyleRepository.ensureLoaded()
-    val posterCardStyle = PosterCardStyleRepository.uiState.collectAsState()
-    val cardDepthStyle = CardDepthStyleRepository.uiState.collectAsState()
-    val showCatalogAccent = ThemeSettingsRepository.showCatalogAccentEnabled.collectAsState()
+    val posterCardStyle = remember {
+        PosterCardStyleRepository.ensureLoaded()
+        PosterCardStyleRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val cardDepthStyle = remember {
+        CardDepthStyleRepository.ensureLoaded()
+        CardDepthStyleRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val showCatalogAccent = ThemeSettingsRepository.showCatalogAccentEnabled.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalPosterCardStyleState provides posterCardStyle,
         LocalCardDepthStyleState provides cardDepthStyle,
@@ -30,5 +35,5 @@ internal fun SharedCardStylesProvider(content: @Composable () -> Unit) {
 internal fun rememberShowCatalogAccentEnabled(): Boolean {
     val shared = LocalShowCatalogAccentState.current
     if (shared != null) return shared.value
-    return ThemeSettingsRepository.showCatalogAccentEnabled.collectAsState().value
+    return ThemeSettingsRepository.showCatalogAccentEnabled.collectAsStateWithLifecycle().value
 }

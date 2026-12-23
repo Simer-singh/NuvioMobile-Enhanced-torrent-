@@ -24,6 +24,11 @@ internal object BadgeImageLoader {
         synchronized(lock) {
             instance?.let { return it }
             val loader = ImageLoader.Builder(context)
+                .memoryCache {
+                    coil3.memory.MemoryCache.Builder()
+                        .maxSizePercent(context, 0.05)
+                        .build()
+                }
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .crossfade(false)

@@ -252,6 +252,8 @@ jobs:
           fi
 
           required_properties=(
+            NUVIO_SUPABASE_URL
+            NUVIO_SUPABASE_ANON_KEY
             NUVIO_RELEASE_STORE_PASSWORD
             NUVIO_RELEASE_KEY_ALIAS
             NUVIO_RELEASE_KEY_PASSWORD

@@ -46,6 +46,10 @@ internal object NuvioDns : Dns {
         if (answer.addresses.isEmpty()) {
             throw UnknownHostException("$hostname has no address (DNS over HTTPS via ${current.displayName})")
         }
+        if (cache.size > 512) {
+            cache.entries.removeIf { it.value.expiresAtMs <= now }
+            if (cache.size > 512) cache.clear()
+        }
         cache[key] = CachedLookup(answer.addresses, now + answer.ttlSeconds.coerceIn(60L, 3_600L) * 1_000L)
         return answer.addresses
     }
@@ -82,6 +86,9 @@ internal class DohAnswer(val addresses: List<InetAddress>, val ttlSeconds: Long)
 internal object DohClient {
     private const val TYPE_A = 1
     private const val TYPE_AAAA = 28
+    private val lookupExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "nuvio-doh").apply { isDaemon = true }
+    }
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -89,15 +96,23 @@ internal object DohClient {
                 DohEndpoint.forHost(host)?.bootstrapAddresses?.map { InetAddress.getByName(it) }
                     ?: Dns.SYSTEM.lookup(host)
             }
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .callTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
             .build()
     }
 
     fun resolve(endpoint: DohEndpoint, hostname: String): DohAnswer {
+        val v6Future = lookupExecutor.submit<DohAnswer?> {
+            runCatching { query(endpoint, hostname, TYPE_AAAA) }.getOrNull()
+        }
         val v4 = query(endpoint, hostname, TYPE_A)
-        val v6 = runCatching { query(endpoint, hostname, TYPE_AAAA) }.getOrNull()
+        val v6 = try {
+            v6Future.get(1_500L, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            v6Future.cancel(true)
+            null
+        }
         val addresses = v4.addresses + v6?.addresses.orEmpty()
         val ttl = listOfNotNull(v4.ttlSeconds.takeIf { v4.addresses.isNotEmpty() }, v6?.ttlSeconds?.takeIf { v6.addresses.isNotEmpty() })
             .minOrNull() ?: 60L

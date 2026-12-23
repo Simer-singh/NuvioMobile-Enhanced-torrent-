@@ -178,7 +178,7 @@ object StreamsRepository {
         }
 
         val downloadedGroup = findDownloadedStreamGroup(type, videoId, parentMetaId, season, episode)
-        val cloudGroup = CloudStreamSource.group(type, videoId, parentMetaId, season, episode, runBlocking { getString(Res.string.cloud_stream_source) })
+        val cloudGroup = CloudStreamSource.group(type, videoId, parentMetaId, season, episode, cachedCloudStreamSourceLabel())
         if (cloudGroup != null && CloudStreamSource.isFocused(videoId, parentMetaId)) {
             val single = cloudGroup.streams.singleOrNull()
             _uiState.value = StreamsUiState(
@@ -776,7 +776,7 @@ object StreamsRepository {
             description = streamSubtitle,
             url = localUri,
             // StreamDestination forwards this name to the player as its provider label.
-            addonName = runBlocking { getString(Res.string.provider_downloaded) },
+            addonName = cachedDownloadedProviderLabel(),
             addonId = DOWNLOADED_ADDON_ID,
             streamType = type,
             behaviorHints = StreamBehaviorHints(
@@ -791,6 +791,15 @@ object StreamsRepository {
             isLoading = false,
         )
     }
+
+    private var cachedCloudLabel: String? = null
+    private var cachedDownloadedLabel: String? = null
+
+    private fun cachedCloudStreamSourceLabel(): String =
+        cachedCloudLabel ?: runBlocking { getString(Res.string.cloud_stream_source) }.also { cachedCloudLabel = it }
+
+    private fun cachedDownloadedProviderLabel(): String =
+        cachedDownloadedLabel ?: runBlocking { getString(Res.string.provider_downloaded) }.also { cachedDownloadedLabel = it }
 }
 
 private const val SMART_AUTOPLAY_UNLIMITED_WAIT_MS = 60_000L

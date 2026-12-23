@@ -68,7 +68,7 @@ internal object PlayerPlaybackNetworking {
     }
 
     internal val playbackHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.nuvio.app.core.network.SharedOkHttpClient.base.newBuilder()
             .dns(IPv4FirstDns())
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier(playbackHostnameVerifier)

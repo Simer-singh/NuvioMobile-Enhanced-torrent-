@@ -61,34 +61,54 @@ object AuthRepository {
             if (AuthStorage.loadFlag(KEY_SIGNED_OUT_NOTICE)) {
                 _error.value = getString(Res.string.auth_notice_signed_out)
             }
-            SupabaseProvider.client.auth.sessionStatus.collect { status ->
-                if (AuthStorage.loadAnonymousUserId() != null) return@collect
-                when (status) {
-                    is SessionStatus.Authenticated -> {
-                        val user = status.session.user
-                        val userId = user?.id.orEmpty()
-                        if (!validateRemoteSession(userId)) return@collect
-                        AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, true)
-                        AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
-                        _state.value = AuthState.Authenticated(
-                            userId = userId,
-                            email = user?.email,
-                            isAnonymous = false,
-                        )
-                    }
-                    is SessionStatus.NotAuthenticated -> {
-                        if (AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION)) {
-                            resetAfterLostSession()
-                        } else {
-                            _state.value = AuthState.Unauthenticated
+            if (!SupabaseProvider.isConfigured()) {
+                log.e { "Supabase backend URL or anon key is empty; account login is unavailable in this build" }
+                if (AuthStorage.loadAnonymousUserId() == null) {
+                    _error.value = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+                    _state.value = AuthState.Unauthenticated
+                }
+                return@launch
+            }
+            try {
+                SupabaseProvider.client.auth.sessionStatus.collect { status ->
+                    if (AuthStorage.loadAnonymousUserId() != null) return@collect
+                    when (status) {
+                        is SessionStatus.Authenticated -> {
+                            val user = status.session.user
+                            val userId = user?.id.orEmpty()
+                            if (!validateRemoteSession(userId)) return@collect
+                            AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, true)
+                            AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
+                            _state.value = AuthState.Authenticated(
+                                userId = userId,
+                                email = user?.email,
+                                isAnonymous = false,
+                            )
+                        }
+                        is SessionStatus.NotAuthenticated -> {
+                            if (AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION)) {
+                                resetAfterLostSession()
+                            } else {
+                                _state.value = AuthState.Unauthenticated
+                            }
+                        }
+                        is SessionStatus.Initializing -> {
+                            if (AuthStorage.loadAnonymousUserId() == null) {
+                                _state.value = AuthState.Loading
+                            }
+                        }
+                        is SessionStatus.RefreshFailure -> {
+                            log.w { "Supabase session refresh failed (cause=${status.cause}); keeping current state until retry" }
                         }
                     }
-                    is SessionStatus.Initializing -> {
-                        if (AuthStorage.loadAnonymousUserId() == null) {
-                            _state.value = AuthState.Loading
-                        }
-                    }
-                    is SessionStatus.RefreshFailure -> Unit
+                }
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                log.e(error) { "Supabase session status stream failed" }
+                if (AuthStorage.loadAnonymousUserId() == null) {
+                    _error.value = error.safeAuthErrorDescription() ?: getString(Res.string.auth_sign_in_failed)
+                    _state.value = AuthState.Unauthenticated
                 }
             }
         }
@@ -102,12 +122,18 @@ object AuthRepository {
             return true
         }
 
-        return runCatching {
+        return try {
             SupabaseProvider.client.auth.retrieveUserForCurrentSession(false)
             validatedRemoteUserId = userId
             true
-        }.getOrElse { e ->
-            val invalid = if (e.isJwtExpiredError()) refreshRejected() else e.isInvalidSessionError()
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (e: Throwable) {
+            val invalid = if (e.isJwtExpiredError() || e.isInvalidSessionError()) {
+                refreshRejected()
+            } else {
+                false
+            }
             if (invalid) {
                 log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
                 clearLocalSessionAfterRemoteInvalidation()
@@ -131,31 +157,59 @@ object AuthRepository {
         )
     }
 
-    suspend fun signUpWithEmail(email: String, password: String): Result<Unit> = runCatching {
+    suspend fun signUpWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
-        SupabaseProvider.client.auth.signUpWith(Email) {
-            this.email = email
-            this.password = password
+        if (!SupabaseProvider.isConfigured()) {
+            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            _error.value = message
+            return Result.failure(IllegalStateException(message))
         }
         trustNextSessionWithoutValidation = true
-        Unit
-    }.onFailure { e ->
-        log.e(e) { "Email sign-up failed" }
-        _error.value = e.safeAuthErrorDescription()
-            ?: getString(Res.string.auth_sign_up_failed)
+        return try {
+            SupabaseProvider.client.auth.signUpWith(Email) {
+                this.email = email
+                this.password = password
+            }
+            if (SupabaseProvider.client.auth.currentSessionOrNull() == null) {
+                trustNextSessionWithoutValidation = false
+            }
+            Result.success(Unit)
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            trustNextSessionWithoutValidation = false
+            throw cancellation
+        } catch (e: Throwable) {
+            trustNextSessionWithoutValidation = false
+            log.e(e) { "Email sign-up failed" }
+            _error.value = e.safeAuthErrorDescription()
+                ?: getString(Res.string.auth_sign_up_failed)
+            Result.failure(e)
+        }
     }
 
-    suspend fun signInWithEmail(email: String, password: String): Result<Unit> = runCatching {
+    suspend fun signInWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
-        SupabaseProvider.client.auth.signInWith(Email) {
-            this.email = email
-            this.password = password
+        if (!SupabaseProvider.isConfigured()) {
+            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            _error.value = message
+            return Result.failure(IllegalStateException(message))
         }
         trustNextSessionWithoutValidation = true
-    }.onFailure { e ->
-        log.e(e) { "Email sign-in failed" }
-        _error.value = e.safeAuthErrorDescription()
-            ?: getString(Res.string.auth_sign_in_failed)
+        return try {
+            SupabaseProvider.client.auth.signInWith(Email) {
+                this.email = email
+                this.password = password
+            }
+            Result.success(Unit)
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            trustNextSessionWithoutValidation = false
+            throw cancellation
+        } catch (e: Throwable) {
+            trustNextSessionWithoutValidation = false
+            log.e(e) { "Email sign-in failed" }
+            _error.value = e.safeAuthErrorDescription()
+                ?: getString(Res.string.auth_sign_in_failed)
+            Result.failure(e)
+        }
     }
 
     suspend fun signOut(): Result<Unit> {
@@ -271,7 +325,7 @@ object AuthRepository {
         }
     }
 
-    suspend fun deleteAccount(): Result<Unit> = runCatching {
+    suspend fun deleteAccount(): Result<Unit> = try {
         _error.value = null
         val accountUserId = (state.value as? AuthState.Authenticated)?.userId
         SupabaseProvider.client.functions.invoke("delete-account")
@@ -283,22 +337,48 @@ object AuthRepository {
         } finally {
             _state.value = AuthState.Unauthenticated
         }
-    }.onFailure { e ->
+        Result.success(Unit)
+    } catch (cancellation: kotlinx.coroutines.CancellationException) {
+        throw cancellation
+    } catch (e: Throwable) {
         log.e(e) { "Account deletion failed" }
-        _error.value = e.message ?: getString(Res.string.auth_account_deletion_failed)
+        _error.value = e.safeAuthErrorDescription() ?: getString(Res.string.auth_account_deletion_failed)
+        Result.failure(e)
     }
 
     fun clearError() {
         _error.value = null
     }
 
-    private fun Throwable.safeAuthErrorDescription(): String? =
+    private fun Throwable.safeAuthErrorDescription(): String? {
         findCause<AuthRestException>()
             ?.errorDescription
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-            ?: findCause<RestException>()
-                ?.description
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+        findCause<RestException>()
+            ?.description
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+
+        val chainText = generateSequence(this) { it.cause }
+            .take(8)
+            .mapNotNull { it.message?.trim()?.takeIf(String::isNotEmpty) }
+            .joinToString(" | ")
+            .lowercase()
+
+        return when {
+            "not configured" in chainText -> message?.trim()?.takeIf(String::isNotEmpty)
+            "certificate" in chainText || "ssl" in chainText || "tls" in chainText || "trust anchor" in chainText ->
+                "Secure connection (TLS/SSL) failed. Check device date/time, VPN, or server certificate."
+            "unknownhost" in chainText || "unable to resolve host" in chainText || "no address" in chainText ->
+                "Unable to reach the account server (DNS lookup failed). Check internet or DNS settings."
+            "timeout" in chainText || "timed out" in chainText ->
+                "Connection to account server timed out. Please try again."
+            "connection refused" in chainText || "failed to connect" in chainText || "network is unreachable" in chainText ->
+                "Could not connect to the account server. Check your network connection."
+            else -> null
+        }
+    }
 }

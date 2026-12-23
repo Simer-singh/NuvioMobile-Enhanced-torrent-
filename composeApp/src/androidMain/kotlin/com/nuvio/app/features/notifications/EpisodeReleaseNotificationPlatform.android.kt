@@ -72,7 +72,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
         encodeDefaults = true
     }
     private val requestListSerializer = ListSerializer(EpisodeReleaseNotificationRequest.serializer())
-    private var currentActivity: ComponentActivity? = null
+    private var currentActivityRef: java.lang.ref.WeakReference<ComponentActivity>? = null
     private var pendingPermissionContinuation: kotlin.coroutines.Continuation<Boolean>? = null
     private val httpClient by lazy {
         HttpClient(OkHttp) {
@@ -94,12 +94,12 @@ internal actual object EpisodeReleaseNotificationPlatform {
     }
 
     fun bindActivity(activity: ComponentActivity) {
-        currentActivity = activity
+        currentActivityRef = java.lang.ref.WeakReference(activity)
     }
 
     fun unbindActivity(activity: ComponentActivity) {
-        if (currentActivity === activity) {
-            currentActivity = null
+        if (currentActivityRef?.get() === activity) {
+            currentActivityRef = null
         }
     }
 
@@ -152,7 +152,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
             return true
         }
 
-        val activity = currentActivity ?: return false
+        val activity = currentActivityRef?.get() ?: return false
         return suspendCancellableCoroutine { continuation ->
             pendingPermissionContinuation = continuation
             ActivityCompat.requestPermissions(
@@ -175,7 +175,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
         if (canScheduleExactAlarms(context)) return
         val prefs = preferences(context)
         if (prefs.getBoolean(exactAlarmPromptedKey, false)) return
-        val activity = currentActivity ?: return
+        val activity = currentActivityRef?.get() ?: return
 
         prefs.edit().putBoolean(exactAlarmPromptedKey, true).apply()
         activity.runOnUiThread {

@@ -161,7 +161,6 @@ private class NuvioBackdropSourceNode(
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
     override fun ContentDrawScope.draw() {
-        drawContent()
         val nodeDensity = requireDensity()
         val contentScope = this
         backdrop.graphicsLayer.record {
@@ -173,6 +172,7 @@ private class NuvioBackdropSourceNode(
                 drawContext.density = previousDensity
             }
         }
+        drawLayer(backdrop.graphicsLayer)
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {

@@ -331,7 +331,9 @@ actual object P2pStreamingEngine {
             val torrentId = if (reusedTorrent) {
                 canonicalHash
             } else {
-                resolvedEngine.addMagnet(magnetUri).also { knownTorrentIds += it }
+                withP2pMetadataTimeout {
+                    resolvedEngine.addMagnet(magnetUri)
+                }.also { knownTorrentIds += it }
             }
             ensureCurrentGeneration(generation)
             Log.i(
@@ -346,19 +348,24 @@ actual object P2pStreamingEngine {
                 "start request=$requestSequence phase=${phase.get()} begin elapsedMs=${elapsedSince(startedAtMs)} " +
                     "fileIndex=${request.fileIdx ?: -1}",
             )
-            val availableFiles = try {
-                resolvedEngine.files(torrentId).map { file ->
-                    P2pTorrentFileEntry(
-                        index = file.index,
-                        path = file.path,
-                        size = file.size,
-                        offset = file.offset,
-                    )
+            val shouldInspectFiles = request.fileIdx == null || request.filename.isNullOrBlank()
+            val availableFiles = if (shouldInspectFiles) {
+                try {
+                    resolvedEngine.files(torrentId).map { file ->
+                        P2pTorrentFileEntry(
+                            index = file.index,
+                            path = file.path,
+                            size = file.size,
+                            offset = file.offset,
+                        )
+                    }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    Log.w(TAG, "Unable to inspect torrent file list before preparing stream", error)
+                    emptyList()
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                Log.w(TAG, "Unable to inspect torrent file list before preparing stream", error)
+            } else {
                 emptyList()
             }
             val selectedFile = if (availableFiles.isNotEmpty()) {
@@ -379,7 +386,9 @@ actual object P2pStreamingEngine {
             preparedStream = stream
             val activeFileName = selectedFile?.basename ?: request.filename
             appContext?.let { context ->
-                P2pDiskCacheManager(File(context.cacheDir, "nuvio-engine")).recordAccess(torrentId)
+                scope.launch {
+                    P2pDiskCacheManager(File(context.cacheDir, "nuvio-engine")).recordAccess(torrentId)
+                }
             }
             Log.i(
                 DIAGNOSTIC_TAG,
@@ -388,18 +397,6 @@ actual object P2pStreamingEngine {
                     "url=${diagnosticLoopbackUrl(stream.url)}",
             )
             currentCoroutineContext().ensureActive()
-            val prebufferBytes = P2pSettingsRepository.uiState.value.prebufferMegabytes.toLong() * 1024L * 1024L
-            if (prebufferBytes > 0L) {
-                phase.set("prebuffer")
-                runCatching {
-                    val target = if (stream.fileSize > 0L) minOf(prebufferBytes, stream.fileSize) else prebufferBytes
-                    resolvedEngine.preloadStream(stream, target)
-                }.onFailure { preloadError ->
-                    if (preloadError is CancellationException) throw preloadError
-                    Log.w(TAG, "Startup preload skipped: ${preloadError.message}")
-                }
-                currentCoroutineContext().ensureActive()
-            }
             phase.set("attach_route")
             if (!attachStreamIfCurrent(generation, torrentId, stream.id)) {
                 withContext(NonCancellable) {
@@ -410,6 +407,22 @@ actual object P2pStreamingEngine {
             }
             attached = true
             logPhase(requestSequence, startedAtMs, phase.get())
+
+            // Run startup preload concurrently so the player can immediately open the loopback URL,
+            // probe container headers/moov atoms, and begin playback without stalling on full prebuffer.
+            val prebufferBytes = P2pSettingsRepository.uiState.value.prebufferMegabytes.toLong() * 1024L * 1024L
+            if (prebufferBytes > 0L) {
+                scope.launch {
+                    if (!isCurrentGeneration(generation)) return@launch
+                    runCatching {
+                        val target = if (stream.fileSize > 0L) minOf(prebufferBytes, stream.fileSize) else prebufferBytes
+                        resolvedEngine.preloadStream(stream, target)
+                    }.onFailure { preloadError ->
+                        if (preloadError is CancellationException) throw preloadError
+                        Log.w(TAG, "Background preload skipped: ${preloadError.message}")
+                    }
+                }
+            }
 
             startStatsPolling(
                 activeEngine = resolvedEngine,
@@ -632,18 +645,6 @@ actual object P2pStreamingEngine {
             "Could not create the Nuvio Engine cache directory"
         }
         migrateNestedPayloadDirectory(cacheDirectory)
-        if (settings.cacheSize != P2pCacheSize.MEMORY_ONLY) {
-            val protected = synchronized(lifecycleLock) {
-                buildSet {
-                    currentTorrentId?.let(::add)
-                }
-            }
-            P2pDiskCacheManager(cacheDirectory).enforcePolicy(
-                maxBytes = settings.cacheSize.bytes,
-                ttlMs = DefaultP2pCacheTtlMs,
-                protectedKeys = protected,
-            )
-        }
         return try {
             NuvioEngine.create(
                 buildNuvioEngineConfig(
@@ -663,6 +664,18 @@ actual object P2pStreamingEngine {
             engine = created
             engineConfigurationKey = configurationKey
             observeEngineEvents(created)
+            if (settings.cacheSize != P2pCacheSize.MEMORY_ONLY) {
+                scope.launch {
+                    val protected = synchronized(lifecycleLock) {
+                        buildSet { currentTorrentId?.let(::add) }
+                    }
+                    P2pDiskCacheManager(cacheDirectory).enforcePolicy(
+                        maxBytes = settings.cacheSize.bytes,
+                        ttlMs = DefaultP2pCacheTtlMs,
+                        protectedKeys = protected,
+                    )
+                }
+            }
             Log.i(
                 TAG,
                 "Using Nuvio Engine ${NuvioEngine.version} (${NuvioEngine.protocolBackendVersion})"

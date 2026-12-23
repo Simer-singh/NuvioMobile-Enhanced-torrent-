@@ -65,6 +65,13 @@ actual object AddonStorage {
             forKey = "${addonEnabledStatesKey}_$profileId",
         )
     }
+
+    actual fun hasSeededDefaultAddons(profileId: Int): Boolean =
+        NSUserDefaults.standardUserDefaults.boolForKey("default_addons_seeded_$profileId")
+
+    actual fun markDefaultAddonsSeeded(profileId: Int) {
+        NSUserDefaults.standardUserDefaults.setBool(true, forKey = "default_addons_seeded_$profileId")
+    }
 }
 
 private fun parseEnabledStateLine(line: String): Pair<String, Boolean>? {

@@ -272,7 +272,7 @@ private class NativeReadAheadDataSource(
     }
 
     private fun fill(current: Session) {
-        val scratch = ByteArray(32 * 1024)
+        val scratch = ByteArray(128 * 1024)
         var tail: Chunk? = null
         try {
             while (!current.closed) {

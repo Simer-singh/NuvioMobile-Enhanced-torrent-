@@ -12,7 +12,7 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-internal val downloadHttpClient = OkHttpClient.Builder()
+internal val downloadHttpClient = com.nuvio.app.core.network.SharedOkHttpClient.base.newBuilder()
     .dns(com.nuvio.app.core.network.NuvioDns)
     .connectTimeout(60, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)

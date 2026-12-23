@@ -81,11 +81,20 @@ object AddonRepository {
         currentProfileId = effectiveProfileId
         log.d { "initialize() — loading local addons for profile $currentProfileId" }
 
-        val storedUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))
+        var storedUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))
         val enabledByUrl = loadLocalEnabledStates()
         log.d { "initialize() — local addon count: ${storedUrls.size}" }
         InAppLogger.info("Addons/Repository", "initialize profile=$currentProfileId localAddons=${storedUrls.size}")
-        if (storedUrls.isEmpty()) return
+        if (storedUrls.isEmpty()) {
+            if (!isUsingPrimaryAddonsFromSecondaryProfile() && !AddonStorage.hasSeededDefaultAddons(currentProfileId)) {
+                storedUrls = dedupeManifestUrls(DefaultStarterAddonUrls)
+                AddonStorage.saveInstalledAddonUrls(currentProfileId, storedUrls)
+                AddonStorage.markDefaultAddonsSeeded(currentProfileId)
+                InAppLogger.info("Addons/Repository", "seeded ${storedUrls.size} starter addons for profile=$currentProfileId")
+            } else {
+                return
+            }
+        }
 
         val existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
         _uiState.value = AddonsUiState(
@@ -157,10 +166,14 @@ object AddonRepository {
             InAppLogger.info("Addons/Repository", "pullFromServer serverRows=${rows.size} uniqueUrls=${urls.size}")
             urls.forEachIndexed { i, u -> log.d { "  server[$i]: $u" } }
 
+            if (urls.isNotEmpty()) {
+                AddonStorage.markDefaultAddonsSeeded(currentProfileId)
+            }
+
             if (urls.isEmpty() && !pulledFromServer) {
                 val localUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))
                 log.i { "pullFromServer() — server empty, local has ${localUrls.size} addons" }
-                if (localUrls.isNotEmpty()) {
+                if (localUrls.isNotEmpty() && shouldPushAddonsToServer(AuthRepository.state.value)) {
                     log.i { "pullFromServer() — migrating local addons to server for profile $currentProfileId" }
                     initialize()
                     pulledFromServer = true

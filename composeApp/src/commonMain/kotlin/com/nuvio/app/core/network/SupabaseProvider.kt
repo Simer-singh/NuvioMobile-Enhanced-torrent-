@@ -27,6 +27,11 @@ object SupabaseProvider {
     private var cachedClient: SupabaseClient? = null
     private val rateLimitCoordinator = BackendRateLimitCoordinator()
 
+    fun isConfigured(): Boolean {
+        val configuration = ServerConfigurationRepository.active.value
+        return configuration.backendUrl.isNotBlank() && configuration.publishableKey.isNotBlank()
+    }
+
     @OptIn(SupabaseInternal::class)
     val client: SupabaseClient
         get() = synchronized(clientLock) {
