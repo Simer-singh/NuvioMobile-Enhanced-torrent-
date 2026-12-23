@@ -99,9 +99,12 @@ fun avatarStorageUrl(storagePath: String): String =
         "${com.nuvio.app.core.network.ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/public/avatars/$storagePath"
     }
 
-fun avatarImageUrl(avatar: AvatarCatalogItem): String? =
-    avatar.localImageUrl
-        ?: avatar.storagePath.takeIf { it.isNotBlank() && !avatar.memberOnly }?.let(::avatarStorageUrl)
+fun avatarImageUrl(avatar: AvatarCatalogItem): String? {
+    val local = avatar.localImageUrl?.takeIf { it.isNotBlank() }
+    if (local != null) return local
+    if (avatar.memberOnly) return null // Member avatars require cached local file; show placeholder
+    return avatar.storagePath.takeIf { it.isNotBlank() }?.let(::avatarStorageUrl)
+}
 
 fun normalizedAvatarUrl(url: String?): String? =
     url?.trim()?.takeIf { it.isValidAvatarUrl() }

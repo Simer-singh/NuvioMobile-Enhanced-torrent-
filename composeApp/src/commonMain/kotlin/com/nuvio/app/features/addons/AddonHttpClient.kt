@@ -10,5 +10,5 @@ internal suspend fun fetchAddonResponseText(
             headers = mapOf("Cache-Control" to "no-cache"),
         )
     } else {
-        httpGetText(url)
+        AddonResponseCache.getOrFetch(url, forceRefresh) { httpGetText(url) }
     }

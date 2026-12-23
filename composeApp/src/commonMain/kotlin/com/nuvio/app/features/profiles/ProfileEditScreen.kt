@@ -707,6 +707,14 @@ private fun ProfileIdentityCard(
                                 contentScale = ContentScale.Crop,
                                 animateIfPossible = true,
                             )
+                        } else {
+                            // Placeholder for member avatars not yet cached
+                            Text(
+                                text = selectedAvatar.displayName.firstOrNull()?.uppercase() ?: "?",
+                                style = MaterialTheme.typography.displayLarge,
+                                color = accentColor,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     } else if (name.isNotBlank()) {
                         Text(

@@ -34,6 +34,9 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
 import org.jetbrains.compose.resources.getString
 
+private const val ADDON_FETCH_TIMEOUT_MS = 15_000L
+private const val PLUGIN_SCRAPER_TIMEOUT_MS = 20_000L
+
 /** One source search: the same title, episode and source setup for the same profile. */
 internal data class StreamSearchKey(
     val profileId: Int,
@@ -302,25 +305,33 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 "Streams/AddonFetch",
                 "Fetching streams addon=${addon.addonName} addonId=${addon.addonId} url=${InAppLogger.redactUrl(url)}",
             )
-            val group = runCatchingUnlessCancelled {
-                val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
-                StreamParser.parse(
-                    payload = payload,
-                    addonName = addon.addonName,
-                    addonId = addon.addonId,
-                    addonLogo = addon.manifest.logoUrl,
+            val group = withTimeoutOrNull(ADDON_FETCH_TIMEOUT_MS) {
+                runCatchingUnlessCancelled {
+                    val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+                    StreamParser.parse(
+                        payload = payload,
+                        addonName = addon.addonName,
+                        addonId = addon.addonId,
+                        addonLogo = addon.manifest.logoUrl,
+                    )
+                }.fold(
+                    onSuccess = { streams ->
+                        log.d { "Got ${streams.size} streams from ${addon.addonName}" }
+                        InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=${addon.addonName} count=${streams.size}")
+                        AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
+                    },
+                    onFailure = { error ->
+                        log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
+                        InAppLogger.warn("Streams/AddonFetch", "Failed addon=${addon.addonName} error=${InAppLogger.throwableSummary(error)}")
+                        AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
+                    },
                 )
-            }.fold(
-                onSuccess = { streams ->
-                    log.d { "Got ${streams.size} streams from ${addon.addonName}" }
-                    InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=${addon.addonName} count=${streams.size}")
-                    AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
-                },
-                onFailure = { error ->
-                    log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
-                    InAppLogger.warn("Streams/AddonFetch", "Failed addon=${addon.addonName} error=${InAppLogger.throwableSummary(error)}")
-                    AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
-                },
+            } ?: AddonStreamGroup(
+                addonName = addon.addonName,
+                addonId = addon.addonId,
+                streams = emptyList(),
+                isLoading = false,
+                error = "Addon fetch timed out after ${ADDON_FETCH_TIMEOUT_MS / 1000}s",
             )
             onCompletion(StreamLoadCompletion.Addon(group.withDebridAvailability()))
         }
@@ -350,41 +361,47 @@ private fun CoroutineScope.launchStreamSearchTasks(
                             error = null,
                         )
                     }
-                    PluginRepository.executeScraper(
-                        scraper = scraper,
-                        tmdbId = pluginContentId(
-                            videoId = targets.videoId,
+                    withTimeoutOrNull(PLUGIN_SCRAPER_TIMEOUT_MS) {
+                        PluginRepository.executeScraper(
+                            scraper = scraper,
+                            tmdbId = pluginContentId(
+                                videoId = targets.videoId,
+                                season = targets.season,
+                                episode = targets.episode,
+                            ),
+                            mediaType = targets.type,
                             season = targets.season,
                             episode = targets.episode,
-                        ),
-                        mediaType = targets.type,
-                        season = targets.season,
-                        episode = targets.episode,
-                    ).fold(
-                        onSuccess = { results ->
-                            InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size}")
-                            StreamLoadCompletion.PluginScraper(
-                                addonId = providerGroup.addonId,
-                                streams = results.map { result ->
-                                    result.toStreamItem(
-                                        scraper = scraper,
-                                        addonName = providerGroup.addonName,
-                                        addonId = providerGroup.addonId,
-                                        includeScraperNameInSubtitle = false,
-                                    )
-                                },
-                                error = null,
-                            )
-                        },
-                        onFailure = { error ->
-                            log.w(error) { "Plugin scraper failed: ${scraper.name}" }
-                            InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}")
-                            StreamLoadCompletion.PluginScraper(
-                                addonId = providerGroup.addonId,
-                                streams = emptyList(),
-                                error = error.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name),
-                            )
-                        },
+                        ).fold(
+                            onSuccess = { results ->
+                                InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size}")
+                                StreamLoadCompletion.PluginScraper(
+                                    addonId = providerGroup.addonId,
+                                    streams = results.map { result ->
+                                        result.toStreamItem(
+                                            scraper = scraper,
+                                            addonName = providerGroup.addonName,
+                                            addonId = providerGroup.addonId,
+                                            includeScraperNameInSubtitle = false,
+                                        )
+                                    },
+                                    error = null,
+                                )
+                            },
+                            onFailure = { error ->
+                                log.w(error) { "Plugin scraper failed: ${scraper.name}" }
+                                InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}")
+                                StreamLoadCompletion.PluginScraper(
+                                    addonId = providerGroup.addonId,
+                                    streams = emptyList(),
+                                    error = error.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name),
+                                )
+                            },
+                        )
+                    } ?: StreamLoadCompletion.PluginScraper(
+                        addonId = providerGroup.addonId,
+                        streams = emptyList(),
+                        error = "Plugin scraper timed out after ${PLUGIN_SCRAPER_TIMEOUT_MS / 1000}s",
                     )
                 }
                 onCompletion(completion)
