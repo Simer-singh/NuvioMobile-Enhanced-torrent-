@@ -29,4 +29,11 @@ class P2pMagnetTest {
             buildP2pMagnetUri("not-a-hash", emptyList())
         }
     }
+
+    @Test
+    fun base32InfoHashIsDecodedToLowercaseHex() {
+        // 32-char RFC 4648 base32 for 20 bytes of 0x00 is 32 'A's.
+        assertEquals("0".repeat(40), canonicalP2pInfoHash("A".repeat(32)))
+        assertTrue(buildP2pMagnetUri("A".repeat(32), emptyList()).startsWith("magnet:?xt=urn:btih:${"0".repeat(40)}"))
+    }
 }

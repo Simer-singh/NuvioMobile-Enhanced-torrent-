@@ -34,6 +34,8 @@ fun P2pStatsOverlay(
     seeds: Int,
     totalProgress: Float,
     modifier: Modifier = Modifier,
+    bufferProgress: Float? = null,
+    activeFileName: String? = null,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -41,6 +43,7 @@ fun P2pStatsOverlay(
         exit = fadeOut(),
         modifier = modifier,
     ) {
+        val displayPercent = ((bufferProgress ?: totalProgress).coerceIn(0f, 1f) * 100f).toInt()
         Column(
             modifier = Modifier
                 .background(
@@ -76,11 +79,19 @@ fun P2pStatsOverlay(
                     Res.string.player_torrent_stats,
                     peers,
                     seeds,
-                    (totalProgress * 100).toInt(),
+                    displayPercent,
                 ),
                 color = Color.White.copy(alpha = 0.6f),
                 fontSize = 10.sp,
             )
+            if (!activeFileName.isNullOrBlank()) {
+                Text(
+                    text = activeFileName,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

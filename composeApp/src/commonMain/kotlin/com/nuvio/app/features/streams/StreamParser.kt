@@ -40,6 +40,11 @@ object StreamParser {
             val proxyHeaders = hintsObj
                 ?.objectValue("proxyHeaders")
                 ?.toProxyHeaders()
+            val sources = (obj.stringList("sources") + obj.stringList("announce"))
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+            val fileMustInclude = obj.stringOrFirstFromList("fileMustInclude")
             StreamItem(
                 name = obj.string("name"),
                 title = obj.string("title"),
@@ -49,7 +54,7 @@ object StreamParser {
                 fileIdx = obj.int("fileIdx"),
                 externalUrl = externalUrl,
                 ytId = ytId,
-                sources = obj.stringList("sources"),
+                sources = sources,
                 addonName = addonName,
                 addonId = addonId,
                 addonLogo = addonLogo,
@@ -58,7 +63,7 @@ object StreamParser {
                 externalSubtitles = obj.subtitles(),
                 nzbUrl = nzbUrl,
                 nzbServers = obj.stringList("servers"),
-                fileMustInclude = obj.string("fileMustInclude"),
+                fileMustInclude = fileMustInclude,
                 behaviorHints = StreamBehaviorHints(
                     bingeGroup = hintsObj?.string("bingeGroup"),
                     notWebReady = (hintsObj?.boolean("notWebReady") ?: false) || proxyHeaders != null,
@@ -108,8 +113,17 @@ object StreamParser {
 
     private fun JsonObject.stringList(name: String): List<String> =
         (this[name] as? JsonArray)
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
             .orEmpty()
+
+    private fun JsonObject.stringOrFirstFromList(name: String): String? =
+        when (val value = this[name]) {
+            is JsonPrimitive -> value.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            is JsonArray -> value.firstNotNullOfOrNull { element ->
+                (element as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            }
+            else -> null
+        }
 
     private fun JsonObject.intList(name: String): List<Int> =
         (this[name] as? JsonArray)

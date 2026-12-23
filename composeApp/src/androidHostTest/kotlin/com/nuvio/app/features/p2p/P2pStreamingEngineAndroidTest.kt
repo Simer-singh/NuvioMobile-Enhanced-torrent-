@@ -24,6 +24,7 @@ class P2pStreamingEngineAndroidTest {
             torrentProfile = P2pTorrentProfile.FAST,
             cacheSize = P2pCacheSize.GB_5,
             memoryStorageCapacityBytes = MinP2pMemoryStorageBytes,
+            listenPort = 6881,
         )
         val downloadOnly = buildNuvioEngineConfig(
             stateDirectory = stateDirectory,
@@ -32,16 +33,19 @@ class P2pStreamingEngineAndroidTest {
             torrentProfile = P2pTorrentProfile.SOFT,
             cacheSize = P2pCacheSize.NONE,
             memoryStorageCapacityBytes = MinP2pMemoryStorageBytes,
+            listenPort = 80, // invalid privileged port -> falls back to 0 (auto)
         )
 
         assertEquals(0, uploading.streamInactivityTimeoutMilliseconds)
         assertEquals(NuvioUploadMode.Unlimited, uploading.uploadMode)
         assertEquals(NuvioTorrentProfile.Fast, uploading.torrentProfile)
         assertEquals(P2pCacheSize.GB_5.bytes, uploading.diskCacheCapacityBytes)
+        assertEquals(6881, uploading.listenPort)
         assertEquals(0, downloadOnly.streamInactivityTimeoutMilliseconds)
         assertEquals(NuvioUploadMode.Disabled, downloadOnly.uploadMode)
         assertEquals(NuvioTorrentProfile.Soft, downloadOnly.torrentProfile)
         assertEquals(0L, downloadOnly.diskCacheCapacityBytes)
+        assertEquals(0, downloadOnly.listenPort)
         assertEquals(NuvioStorageMode.Disk, uploading.storageMode)
         assertEquals(NuvioStorageMode.Disk, downloadOnly.storageMode)
     }

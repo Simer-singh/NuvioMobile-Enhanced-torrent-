@@ -667,7 +667,6 @@ actual object P2pStreamingEngine {
         "udp://tracker.startwork.cv:1337/announce",
         "udp://tracker.qu.ax:6969/announce",
         "udp://tracker.plx.im:6969/announce",
-        "udp://tracker.nyaa.vc:6969/announce",
         "udp://tracker.iperson.xyz:6969/announce",
         "udp://tracker.gmi.gd:6969/announce",
         "udp://tracker.fnix.net:6969/announce",

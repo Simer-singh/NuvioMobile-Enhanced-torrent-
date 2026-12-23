@@ -29,6 +29,11 @@ internal fun PlaybackP2pSettings(
     var showP2pConsentDialog by remember { mutableStateOf(false) }
     var showP2pProfileDialog by remember { mutableStateOf(false) }
     var showP2pCacheSizeDialog by remember { mutableStateOf(false) }
+    var showP2pConnectionsDialog by remember { mutableStateOf(false) }
+    var showP2pPortDialog by remember { mutableStateOf(false) }
+    var showP2pBindAddressDialog by remember { mutableStateOf(false) }
+    var showP2pPrebufferDialog by remember { mutableStateOf(false) }
+    var showP2pReadAheadDialog by remember { mutableStateOf(false) }
     val p2pSettings by remember {
         P2pSettingsRepository.ensureLoaded()
         P2pSettingsRepository.uiState
@@ -74,10 +79,81 @@ internal fun PlaybackP2pSettings(
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_p2p_max_connections_title),
+                    description = stringResource(Res.string.settings_p2p_max_connections_value, p2pSettings.maxConnections),
+                    isTablet = isTablet,
+                    onClick = { showP2pConnectionsDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_p2p_prebuffer_title),
+                    description = stringResource(Res.string.settings_p2p_prebuffer_value, p2pSettings.prebufferMegabytes),
+                    isTablet = isTablet,
+                    onClick = { showP2pPrebufferDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_p2p_read_ahead_title),
+                    description = stringResource(Res.string.settings_p2p_read_ahead_value, p2pSettings.readAheadMegabytes),
+                    isTablet = isTablet,
+                    onClick = { showP2pReadAheadDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_p2p_listen_port_title),
+                    description = if (p2pSettings.listenPort == 0) {
+                        stringResource(Res.string.settings_p2p_listen_port_auto)
+                    } else {
+                        stringResource(Res.string.settings_p2p_listen_port_value, p2pSettings.listenPort)
+                    },
+                    isTablet = isTablet,
+                    onClick = { showP2pPortDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_p2p_bind_address_title),
+                    description = stringResource(Res.string.settings_p2p_bind_address_loopback_note, p2pSettings.bindAddress),
+                    isTablet = isTablet,
+                    onClick = { showP2pBindAddressDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_p2p_dht_title),
+                    description = stringResource(Res.string.settings_p2p_dht_subtitle),
+                    checked = p2pSettings.dhtEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = P2pSettingsRepository::setDhtEnabled,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_p2p_pex_title),
+                    description = stringResource(Res.string.settings_p2p_pex_subtitle),
+                    checked = p2pSettings.pexEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = P2pSettingsRepository::setPexEnabled,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_p2p_lsd_title),
+                    description = stringResource(Res.string.settings_p2p_lsd_subtitle),
+                    checked = p2pSettings.lsdEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = P2pSettingsRepository::setLsdEnabled,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
                     title = stringResource(Res.string.settings_p2p_cache_size_title),
                     description = p2pCacheSizeLabel(p2pSettings.cacheSize),
                     isTablet = isTablet,
                     onClick = { showP2pCacheSizeDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_p2p_delete_cache_on_exit_title),
+                    description = stringResource(Res.string.settings_p2p_delete_cache_on_exit_subtitle),
+                    checked = p2pSettings.deleteCacheOnExit,
+                    isTablet = isTablet,
+                    onCheckedChange = P2pSettingsRepository::setDeleteCacheOnExit,
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 val cacheClearAvailable = p2pStreamingState !is P2pStreamingState.Connecting &&
@@ -140,6 +216,87 @@ internal fun PlaybackP2pSettings(
                 showP2pProfileDialog = false
             },
             onDismiss = { showP2pProfileDialog = false },
+        )
+    }
+
+    if (showP2pConnectionsDialog) {
+        val options = listOf(25, 55, 100, 150, 250)
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_p2p_max_connections_title),
+            options = options,
+            selected = p2pSettings.maxConnections,
+            label = { stringResource(Res.string.settings_p2p_max_connections_value, it) },
+            onSelect = { count ->
+                P2pSettingsRepository.setMaxConnections(count)
+                showP2pConnectionsDialog = false
+            },
+            onDismiss = { showP2pConnectionsDialog = false },
+        )
+    }
+
+    if (showP2pPrebufferDialog) {
+        val options = listOf(2, 5, 10, 20)
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_p2p_prebuffer_title),
+            options = options,
+            selected = p2pSettings.prebufferMegabytes,
+            label = { stringResource(Res.string.settings_p2p_prebuffer_value, it) },
+            onSelect = { mb ->
+                P2pSettingsRepository.setPrebufferMegabytes(mb)
+                showP2pPrebufferDialog = false
+            },
+            onDismiss = { showP2pPrebufferDialog = false },
+        )
+    }
+
+    if (showP2pReadAheadDialog) {
+        val options = listOf(8, 16, 32, 64)
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_p2p_read_ahead_title),
+            options = options,
+            selected = p2pSettings.readAheadMegabytes,
+            label = { stringResource(Res.string.settings_p2p_read_ahead_value, it) },
+            onSelect = { mb ->
+                P2pSettingsRepository.setReadAheadMegabytes(mb)
+                showP2pReadAheadDialog = false
+            },
+            onDismiss = { showP2pReadAheadDialog = false },
+        )
+    }
+
+    if (showP2pPortDialog) {
+        val options = listOf(0, 6881, 6889, 51413)
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_p2p_listen_port_title),
+            options = options,
+            selected = p2pSettings.listenPort,
+            label = { port ->
+                if (port == 0) {
+                    stringResource(Res.string.settings_p2p_listen_port_auto)
+                } else {
+                    stringResource(Res.string.settings_p2p_listen_port_value, port)
+                }
+            },
+            onSelect = { port ->
+                P2pSettingsRepository.setListenPort(port)
+                showP2pPortDialog = false
+            },
+            onDismiss = { showP2pPortDialog = false },
+        )
+    }
+
+    if (showP2pBindAddressDialog) {
+        val options = listOf("127.0.0.1", "::1")
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_p2p_bind_address_title),
+            options = options,
+            selected = p2pSettings.bindAddress,
+            label = { stringResource(Res.string.settings_p2p_bind_address_loopback_note, it) },
+            onSelect = { address ->
+                P2pSettingsRepository.setBindAddress(address)
+                showP2pBindAddressDialog = false
+            },
+            onDismiss = { showP2pBindAddressDialog = false },
         )
     }
 

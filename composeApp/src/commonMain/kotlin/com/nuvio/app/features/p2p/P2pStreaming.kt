@@ -12,6 +12,15 @@ data class P2pSettingsUiState(
     val hideTorrentStats: Boolean = false,
     val torrentProfile: P2pTorrentProfile = P2pTorrentProfile.BALANCED,
     val cacheSize: P2pCacheSize = P2pCacheSize.GB_2,
+    val maxConnections: Int = DefaultP2pMaxConnections,
+    val listenPort: Int = DefaultP2pListenPort,
+    val bindAddress: String = DefaultP2pBindAddress,
+    val dhtEnabled: Boolean = true,
+    val pexEnabled: Boolean = true,
+    val lsdEnabled: Boolean = true,
+    val deleteCacheOnExit: Boolean = false,
+    val prebufferMegabytes: Int = DefaultP2pPrebufferMegabytes,
+    val readAheadMegabytes: Int = DefaultP2pReadAheadMegabytes,
 )
 
 enum class P2pTorrentProfile {
@@ -65,6 +74,15 @@ object P2pSettingsRepository {
     private var hideTorrentStats = false
     private var torrentProfile = P2pTorrentProfile.BALANCED
     private var cacheSize = P2pCacheSize.GB_2
+    private var maxConnections = DefaultP2pMaxConnections
+    private var listenPort = DefaultP2pListenPort
+    private var bindAddress = DefaultP2pBindAddress
+    private var dhtEnabled = true
+    private var pexEnabled = true
+    private var lsdEnabled = true
+    private var deleteCacheOnExit = false
+    private var prebufferMegabytes = DefaultP2pPrebufferMegabytes
+    private var readAheadMegabytes = DefaultP2pReadAheadMegabytes
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -82,6 +100,15 @@ object P2pSettingsRepository {
         hideTorrentStats = false
         torrentProfile = P2pTorrentProfile.BALANCED
         cacheSize = P2pCacheSize.GB_2
+        maxConnections = DefaultP2pMaxConnections
+        listenPort = DefaultP2pListenPort
+        bindAddress = DefaultP2pBindAddress
+        dhtEnabled = true
+        pexEnabled = true
+        lsdEnabled = true
+        deleteCacheOnExit = false
+        prebufferMegabytes = DefaultP2pPrebufferMegabytes
+        readAheadMegabytes = DefaultP2pReadAheadMegabytes
         publish()
     }
 
@@ -125,6 +152,83 @@ object P2pSettingsRepository {
         publish()
     }
 
+    fun setMaxConnections(count: Int) {
+        ensureLoaded()
+        val clamped = clampP2pMaxConnections(count)
+        if (maxConnections == clamped) return
+        maxConnections = clamped
+        P2pSettingsStorage.saveMaxConnections(clamped)
+        publish()
+    }
+
+    fun setListenPort(port: Int) {
+        ensureLoaded()
+        require(isValidP2pPort(port)) { "Listen port must be 0 (auto) or between 1024 and 65535" }
+        if (listenPort == port) return
+        listenPort = port
+        P2pSettingsStorage.saveListenPort(port)
+        publish()
+    }
+
+    fun setBindAddress(address: String) {
+        ensureLoaded()
+        val normalized = address.trim().ifEmpty { DefaultP2pBindAddress }
+        if (bindAddress == normalized) return
+        bindAddress = normalized
+        P2pSettingsStorage.saveBindAddress(normalized)
+        publish()
+    }
+
+    fun setDhtEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (dhtEnabled == enabled) return
+        dhtEnabled = enabled
+        P2pSettingsStorage.saveDhtEnabled(enabled)
+        publish()
+    }
+
+    fun setPexEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (pexEnabled == enabled) return
+        pexEnabled = enabled
+        P2pSettingsStorage.savePexEnabled(enabled)
+        publish()
+    }
+
+    fun setLsdEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (lsdEnabled == enabled) return
+        lsdEnabled = enabled
+        P2pSettingsStorage.saveLsdEnabled(enabled)
+        publish()
+    }
+
+    fun setDeleteCacheOnExit(enabled: Boolean) {
+        ensureLoaded()
+        if (deleteCacheOnExit == enabled) return
+        deleteCacheOnExit = enabled
+        P2pSettingsStorage.saveDeleteCacheOnExit(enabled)
+        publish()
+    }
+
+    fun setPrebufferMegabytes(megabytes: Int) {
+        ensureLoaded()
+        val clamped = megabytes.coerceIn(1, 64)
+        if (prebufferMegabytes == clamped) return
+        prebufferMegabytes = clamped
+        P2pSettingsStorage.savePrebufferMegabytes(clamped)
+        publish()
+    }
+
+    fun setReadAheadMegabytes(megabytes: Int) {
+        ensureLoaded()
+        val clamped = megabytes.coerceIn(4, 128)
+        if (readAheadMegabytes == clamped) return
+        readAheadMegabytes = clamped
+        P2pSettingsStorage.saveReadAheadMegabytes(clamped)
+        publish()
+    }
+
     private fun loadFromDisk() {
         hasLoaded = true
         p2pEnabled = P2pSettingsStorage.loadP2pEnabled() ?: false
@@ -136,6 +240,24 @@ object P2pSettingsRepository {
         cacheSize = P2pSettingsStorage.loadCacheSize()
             ?.let { stored -> P2pCacheSize.entries.firstOrNull { it.name == stored } }
             ?: P2pCacheSize.GB_2
+        maxConnections = clampP2pMaxConnections(
+            P2pSettingsStorage.loadMaxConnections() ?: DefaultP2pMaxConnections,
+        )
+        listenPort = P2pSettingsStorage.loadListenPort()
+            ?.takeIf(::isValidP2pPort)
+            ?: DefaultP2pListenPort
+        bindAddress = P2pSettingsStorage.loadBindAddress()
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?: DefaultP2pBindAddress
+        dhtEnabled = P2pSettingsStorage.loadDhtEnabled() ?: true
+        pexEnabled = P2pSettingsStorage.loadPexEnabled() ?: true
+        lsdEnabled = P2pSettingsStorage.loadLsdEnabled() ?: true
+        deleteCacheOnExit = P2pSettingsStorage.loadDeleteCacheOnExit() ?: false
+        prebufferMegabytes = (P2pSettingsStorage.loadPrebufferMegabytes() ?: DefaultP2pPrebufferMegabytes)
+            .coerceIn(1, 64)
+        readAheadMegabytes = (P2pSettingsStorage.loadReadAheadMegabytes() ?: DefaultP2pReadAheadMegabytes)
+            .coerceIn(4, 128)
         publish()
     }
 
@@ -146,6 +268,15 @@ object P2pSettingsRepository {
             hideTorrentStats = hideTorrentStats,
             torrentProfile = torrentProfile,
             cacheSize = cacheSize,
+            maxConnections = maxConnections,
+            listenPort = listenPort,
+            bindAddress = bindAddress,
+            dhtEnabled = dhtEnabled,
+            pexEnabled = pexEnabled,
+            lsdEnabled = lsdEnabled,
+            deleteCacheOnExit = deleteCacheOnExit,
+            prebufferMegabytes = prebufferMegabytes,
+            readAheadMegabytes = readAheadMegabytes,
         )
     }
 }
@@ -161,6 +292,24 @@ internal expect object P2pSettingsStorage {
     fun saveTorrentProfile(profile: String)
     fun loadCacheSize(): String?
     fun saveCacheSize(size: String)
+    fun loadMaxConnections(): Int?
+    fun saveMaxConnections(count: Int)
+    fun loadListenPort(): Int?
+    fun saveListenPort(port: Int)
+    fun loadBindAddress(): String?
+    fun saveBindAddress(address: String)
+    fun loadDhtEnabled(): Boolean?
+    fun saveDhtEnabled(enabled: Boolean)
+    fun loadPexEnabled(): Boolean?
+    fun savePexEnabled(enabled: Boolean)
+    fun loadLsdEnabled(): Boolean?
+    fun saveLsdEnabled(enabled: Boolean)
+    fun loadDeleteCacheOnExit(): Boolean?
+    fun saveDeleteCacheOnExit(enabled: Boolean)
+    fun loadPrebufferMegabytes(): Int?
+    fun savePrebufferMegabytes(megabytes: Int)
+    fun loadReadAheadMegabytes(): Int?
+    fun saveReadAheadMegabytes(megabytes: Int)
 }
 
 data class P2pStreamRequest(
@@ -168,15 +317,46 @@ data class P2pStreamRequest(
     val fileIdx: Int?,
     val filename: String? = null,
     val trackers: List<String> = emptyList(),
+    val fileMustInclude: List<String> = emptyList(),
 )
 
 internal fun canonicalP2pInfoHash(infoHash: String): String {
-    val canonical = infoHash.trim().lowercase()
+    val trimmed = infoHash.trim()
+    val canonical = if (trimmed.length == 32 && trimmed.all { it.uppercaseChar() in BASE32_ALPHABET }) {
+        decodeBase32ToHex(trimmed.uppercase())
+    } else {
+        trimmed.lowercase()
+    }
     require((canonical.length == 40 || canonical.length == 64) &&
         canonical.all { it in '0'..'9' || it in 'a'..'f' }) {
-        "Torrent info hash must be 40 or 64 hexadecimal characters"
+        "Torrent info hash must be 40 or 64 hexadecimal characters (or 32-character base32)"
     }
     return canonical
+}
+
+private const val BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+private fun decodeBase32ToHex(input: String): String {
+    var buffer = 0
+    var bitsLeft = 0
+    val output = ArrayList<Byte>((input.length * 5) / 8)
+    for (ch in input) {
+        val value = BASE32_ALPHABET.indexOf(ch)
+        if (value < 0) return ""
+        buffer = (buffer shl 5) or value
+        bitsLeft += 5
+        if (bitsLeft >= 8) {
+            output.add(((buffer ushr (bitsLeft - 8)) and 0xff).toByte())
+            bitsLeft -= 8
+        }
+    }
+    return buildString(output.size * 2) {
+        for (b in output) {
+            val v = b.toInt() and 0xff
+            append(HEX_DIGITS[v ushr 4].lowercaseChar())
+            append(HEX_DIGITS[v and 0x0f].lowercaseChar())
+        }
+    }
 }
 
 internal fun buildP2pMagnetUri(infoHash: String, trackers: List<String>): String {
@@ -232,18 +412,30 @@ sealed class P2pStreamingState {
         val downloadedBytes: Long = 0L,
         val verifiedBytes: Long = 0L,
         val deliveredBytes: Long = 0L,
+        val fileIndex: Int? = null,
+        val fileName: String? = null,
+        val fileSize: Long = 0L,
     ) : P2pStreamingState()
 
-    data class Error(val message: String) : P2pStreamingState()
+    data class Error(
+        val message: String,
+        val kind: P2pErrorKind = classifyP2pError(message),
+    ) : P2pStreamingState()
 }
 
-class P2pStreamingException(message: String) : Exception(message)
+class P2pStreamingException(
+    message: String,
+    val kind: P2pErrorKind = classifyP2pError(message),
+) : Exception(message)
 
 internal const val P2pMetadataTimeoutMs = 60_000L
 
 internal suspend fun <T : Any> withP2pMetadataTimeout(block: suspend () -> T): T =
     withTimeoutOrNull(P2pMetadataTimeoutMs) { block() }
-        ?: throw P2pStreamingException("Torrent metadata did not arrive in time")
+        ?: throw P2pStreamingException(
+            "Torrent metadata did not arrive in time",
+            kind = P2pErrorKind.METADATA_TIMEOUT,
+        )
 
 data class P2pDownloadStream(
     val id: String,

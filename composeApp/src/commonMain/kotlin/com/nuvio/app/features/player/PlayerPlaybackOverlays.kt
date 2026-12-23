@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.p2p.P2pLoadingStatus
+import com.nuvio.app.features.p2p.P2pStatsOverlay
+import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.player.skip.MovieRecommendationCard
 import com.nuvio.app.features.player.skip.NextEpisodeCard
@@ -51,6 +53,8 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     showP2pRebufferStats: Boolean,
     p2pRebufferMessage: String?,
     p2pRebufferProgress: Float?,
+    p2pLiveStats: P2pStreamingState.Streaming? = null,
+    showP2pLiveStats: Boolean = false,
     currentGestureFeedback: GestureFeedbackState?,
     renderedGestureFeedback: GestureFeedbackState?,
     initialLoadCompleted: Boolean,
@@ -126,6 +130,22 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             message = openingLoadingMessage,
             networkSpeed = openingNetworkSpeed,
             progress = p2pInitialLoadingProgress,
+        )
+    }
+
+    if (p2pLiveStats != null) {
+        P2pStatsOverlay(
+            visible = showP2pLiveStats && errorMessage == null,
+            downloadSpeed = p2pLiveStats.downloadSpeed,
+            uploadSpeed = p2pLiveStats.uploadSpeed,
+            peers = p2pLiveStats.peers,
+            seeds = p2pLiveStats.seeds,
+            totalProgress = p2pLiveStats.totalProgress,
+            bufferProgress = p2pLiveStats.bufferProgress,
+            activeFileName = p2pLiveStats.fileName,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 18.dp, end = horizontalSafePadding + 16.dp),
         )
     }
 

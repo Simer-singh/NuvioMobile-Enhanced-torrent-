@@ -48,6 +48,7 @@ internal fun buildNuvioEngineConfig(
     torrentProfile: P2pTorrentProfile,
     cacheSize: P2pCacheSize,
     memoryStorageCapacityBytes: Long,
+    listenPort: Int = DefaultP2pListenPort,
 ): NuvioEngineConfig = NuvioEngineConfig(
     dataDirectory = stateDirectory,
     cacheDirectory = cacheDirectory,
@@ -58,6 +59,7 @@ internal fun buildNuvioEngineConfig(
         NuvioStorageMode.Disk
     },
     memoryStorageCapacityBytes = memoryStorageCapacityBytes,
+    listenPort = listenPort.takeIf(::isValidP2pPort) ?: DefaultP2pListenPort,
     torrentProfile = when (torrentProfile) {
         P2pTorrentProfile.SOFT -> NuvioTorrentProfile.Soft
         P2pTorrentProfile.BALANCED -> NuvioTorrentProfile.Balanced
@@ -109,8 +111,10 @@ internal fun unexpectedStreamStopError(
     if (requestId != 0L || currentStreamId == null || eventStreamId != currentStreamId) {
         return null
     }
+    val resolvedMessage = message?.trim()?.takeIf(String::isNotEmpty) ?: fallbackMessage
     return P2pStreamingState.Error(
-        message?.trim()?.takeIf(String::isNotEmpty) ?: fallbackMessage,
+        message = resolvedMessage,
+        kind = classifyP2pError(resolvedMessage),
     )
 }
 
@@ -128,8 +132,10 @@ internal fun unexpectedTorrentError(
     ) {
         return null
     }
+    val resolvedMessage = message?.trim()?.takeIf(String::isNotEmpty) ?: fallbackMessage
     return P2pStreamingState.Error(
-        message?.trim()?.takeIf(String::isNotEmpty) ?: fallbackMessage,
+        message = resolvedMessage,
+        kind = classifyP2pError(resolvedMessage),
     )
 }
 
@@ -138,6 +144,7 @@ actual object P2pStreamingEngine {
         val uploadEnabled: Boolean,
         val torrentProfile: P2pTorrentProfile,
         val cacheSize: P2pCacheSize,
+        val listenPort: Int,
     )
 
     private data class DetachedStream(
@@ -339,12 +346,41 @@ actual object P2pStreamingEngine {
                 "start request=$requestSequence phase=${phase.get()} begin elapsedMs=${elapsedSince(startedAtMs)} " +
                     "fileIndex=${request.fileIdx ?: -1}",
             )
+            val availableFiles = try {
+                resolvedEngine.files(torrentId).map { file ->
+                    P2pTorrentFileEntry(
+                        index = file.index,
+                        path = file.path,
+                        size = file.size,
+                        offset = file.offset,
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to inspect torrent file list before preparing stream", error)
+                emptyList()
+            }
+            val selectedFile = if (availableFiles.isNotEmpty()) {
+                selectTorrentFile(
+                    files = availableFiles,
+                    fileIdx = request.fileIdx,
+                    filenameHint = request.filename,
+                    fileMustInclude = request.fileMustInclude,
+                )
+            } else {
+                null
+            }
             val stream = resolvedEngine.prepareStream(
                 torrentId = torrentId,
-                fileIndex = request.fileIdx,
-                filenameHint = request.filename,
+                fileIndex = selectedFile?.index ?: request.fileIdx,
+                filenameHint = selectedFile?.basename ?: request.filename,
             )
             preparedStream = stream
+            val activeFileName = selectedFile?.basename ?: request.filename
+            appContext?.let { context ->
+                P2pDiskCacheManager(File(context.cacheDir, "nuvio-engine")).recordAccess(torrentId)
+            }
             Log.i(
                 DIAGNOSTIC_TAG,
                 "start request=$requestSequence phase=${phase.get()} complete elapsedMs=${elapsedSince(startedAtMs)} " +
@@ -352,6 +388,18 @@ actual object P2pStreamingEngine {
                     "url=${diagnosticLoopbackUrl(stream.url)}",
             )
             currentCoroutineContext().ensureActive()
+            val prebufferBytes = P2pSettingsRepository.uiState.value.prebufferMegabytes.toLong() * 1024L * 1024L
+            if (prebufferBytes > 0L) {
+                phase.set("prebuffer")
+                runCatching {
+                    val target = if (stream.fileSize > 0L) minOf(prebufferBytes, stream.fileSize) else prebufferBytes
+                    resolvedEngine.preloadStream(stream, target)
+                }.onFailure { preloadError ->
+                    if (preloadError is CancellationException) throw preloadError
+                    Log.w(TAG, "Startup preload skipped: ${preloadError.message}")
+                }
+                currentCoroutineContext().ensureActive()
+            }
             phase.set("attach_route")
             if (!attachStreamIfCurrent(generation, torrentId, stream.id)) {
                 withContext(NonCancellable) {
@@ -384,6 +432,9 @@ actual object P2pStreamingEngine {
                         totalProgress = 0f,
                         downloadedBytes = (initialAggregate.totalPayloadDownloadBytes -
                             payloadDownloadBaseline).coerceAtLeast(0L),
+                        fileIndex = stream.fileIndex,
+                        fileName = activeFileName,
+                        fileSize = stream.fileSize,
                     ),
                 )) {
                 throw CancellationException("P2P stream start was cancelled")
@@ -418,9 +469,9 @@ actual object P2pStreamingEngine {
                     "generation=$generation error=${diagnosticMessage(error.message)}",
                 error,
             )
-            val terminalState = P2pStreamingState.Error(
-                error.message ?: localizedP2pUnknownTorrentError()
-            )
+            val message = error.message ?: localizedP2pUnknownTorrentError()
+            val errorKind = (error as? P2pStreamingException)?.kind ?: classifyP2pError(message)
+            val terminalState = P2pStreamingState.Error(message = message, kind = errorKind)
             withContext(NonCancellable) {
                 cleanupFailedStart(
                     generation = generation,
@@ -430,7 +481,7 @@ actual object P2pStreamingEngine {
                     terminalState = terminalState,
                 )
             }
-            throw error
+            throw if (error is P2pStreamingException) error else P2pStreamingException(message, errorKind)
         } finally {
             startupStatsJob?.cancel()
         }
@@ -553,6 +604,7 @@ actual object P2pStreamingEngine {
             uploadEnabled = settings.enableUpload,
             torrentProfile = settings.torrentProfile,
             cacheSize = settings.cacheSize,
+            listenPort = settings.listenPort,
         )
         engine?.takeIf {
             engineConfigurationKey == configurationKey || synchronized(lifecycleLock) { downloadStreamIds.isNotEmpty() }
@@ -580,16 +632,34 @@ actual object P2pStreamingEngine {
             "Could not create the Nuvio Engine cache directory"
         }
         migrateNestedPayloadDirectory(cacheDirectory)
-        return NuvioEngine.create(
-            buildNuvioEngineConfig(
-                stateDirectory = stateDirectory,
-                cacheDirectory = cacheDirectory,
-                uploadEnabled = configurationKey.uploadEnabled,
-                torrentProfile = configurationKey.torrentProfile,
-                cacheSize = configurationKey.cacheSize,
-                memoryStorageCapacityBytes = memoryStorageCapacityBytes(context),
+        if (settings.cacheSize != P2pCacheSize.MEMORY_ONLY) {
+            val protected = synchronized(lifecycleLock) {
+                buildSet {
+                    currentTorrentId?.let(::add)
+                }
+            }
+            P2pDiskCacheManager(cacheDirectory).enforcePolicy(
+                maxBytes = settings.cacheSize.bytes,
+                ttlMs = DefaultP2pCacheTtlMs,
+                protectedKeys = protected,
             )
-        ).also { created ->
+        }
+        return try {
+            NuvioEngine.create(
+                buildNuvioEngineConfig(
+                    stateDirectory = stateDirectory,
+                    cacheDirectory = cacheDirectory,
+                    uploadEnabled = configurationKey.uploadEnabled,
+                    torrentProfile = configurationKey.torrentProfile,
+                    cacheSize = configurationKey.cacheSize,
+                    memoryStorageCapacityBytes = memoryStorageCapacityBytes(context),
+                    listenPort = configurationKey.listenPort,
+                )
+            )
+        } catch (error: Exception) {
+            val message = error.message ?: "Failed to start P2P engine"
+            throw P2pStreamingException(message, classifyP2pError(message))
+        }.also { created ->
             engine = created
             engineConfigurationKey = configurationKey
             observeEngineEvents(created)
@@ -623,6 +693,13 @@ actual object P2pStreamingEngine {
                 Log.w(TAG, "Error shutting down Nuvio Engine", error)
             }
             if (engine == null) {
+                if (P2pSettingsRepository.uiState.value.deleteCacheOnExit &&
+                    synchronized(lifecycleLock) { downloadStreamIds.isEmpty() }
+                ) {
+                    appContext?.let { context ->
+                        P2pDiskCacheManager(File(context.cacheDir, "nuvio-engine")).deleteAll()
+                    }
+                }
                 refreshCacheStateFromDisk()
             }
         }
@@ -969,7 +1046,6 @@ actual object P2pStreamingEngine {
         "udp://tracker.startwork.cv:1337/announce",
         "udp://tracker.qu.ax:6969/announce",
         "udp://tracker.plx.im:6969/announce",
-        "udp://tracker.nyaa.vc:6969/announce",
         "udp://tracker.iperson.xyz:6969/announce",
         "udp://tracker.gmi.gd:6969/announce",
         "udp://tracker.fnix.net:6969/announce",

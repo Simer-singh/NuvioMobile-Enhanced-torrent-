@@ -137,18 +137,37 @@ data class StreamItem(
     val p2pInfoHash: String?
         get() = infoHash.normalizedInfoHash()
             ?: clientResolve?.infoHash.normalizedInfoHash()
-            ?: torrentMagnetUri.extractBtihInfoHash()
+            ?: torrentMagnetUri.extractMagnetInfoHash()
             ?: torrentSchemeUri.extractTorrentSchemeInfoHash()
 
     val p2pFileIdx: Int?
         get() = fileIdx ?: torrentSchemeUri.extractTorrentSchemeFileIdx()
 
     val p2pTrackers: List<String>
+        get() = buildList {
+            sources.forEach { entry ->
+                val trimmed = entry.trim()
+                when {
+                    trimmed.isEmpty() || trimmed.startsWith("dht:", ignoreCase = true) -> Unit
+                    trimmed.startsWith("tracker:", ignoreCase = true) -> {
+                        trimmed.substringAfter(':').trim().takeIf(String::isNotEmpty)?.let(::add)
+                    }
+                    trimmed.startsWith("udp://", ignoreCase = true) ||
+                        trimmed.startsWith("http://", ignoreCase = true) ||
+                        trimmed.startsWith("https://", ignoreCase = true) ||
+                        trimmed.startsWith("wss://", ignoreCase = true) -> add(trimmed)
+                }
+            }
+            torrentMagnetUri?.extractMagnetTrackers()?.forEach(::add)
+        }.distinct()
+
+    val p2pDhtSeeds: List<String>
         get() = sources
             .asSequence()
-            .filter { it.startsWith("tracker:") }
-            .map { it.removePrefix("tracker:").trim() }
-            .filter { it.isNotEmpty() }
+            .map(String::trim)
+            .filter { it.startsWith("dht:", ignoreCase = true) }
+            .map { it.substringAfter(':').trim() }
+            .filter(String::isNotEmpty)
             .distinct()
             .toList()
 
@@ -203,6 +222,7 @@ private fun String?.extractTorrentSchemeFileIdx(): Int? {
 
 private fun String.isValidInfoHash(): Boolean =
     (length == 40 && all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) ||
+        (length == 64 && all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) ||
         (length == 32 && all { it in '2'..'7' || it.lowercaseChar() in 'a'..'z' })
 
 private fun String?.normalizedInfoHash(): String? =
@@ -210,16 +230,76 @@ private fun String?.normalizedInfoHash(): String? =
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
 
-private fun String?.extractBtihInfoHash(): String? {
+private fun String?.extractMagnetInfoHash(): String? {
     val raw = this?.trim()?.takeIf { it.startsWith("magnet:", ignoreCase = true) } ?: return null
-    val marker = "btih:"
-    val markerIndex = raw.indexOf(marker, ignoreCase = true)
-    if (markerIndex < 0) return null
-    val start = markerIndex + marker.length
-    val end = raw.indexOf('&', start).takeIf { it >= 0 } ?: raw.length
-    return raw.substring(start, end)
-        .trim()
-        .takeIf { it.isNotEmpty() }
+    val query = raw.substringAfter('?', missingDelimiterValue = "")
+    if (query.isEmpty()) return null
+    for (param in query.split('&')) {
+        val separator = param.indexOf('=')
+        if (separator <= 0) continue
+        val key = param.substring(0, separator)
+        if (!key.equals("xt", ignoreCase = true)) continue
+        val value = param.substring(separator + 1).decodeQueryComponent().trim()
+        when {
+            value.startsWith("urn:btih:", ignoreCase = true) -> {
+                val hash = value.substring("urn:btih:".length).trim()
+                if (hash.isNotEmpty()) return hash
+            }
+            value.startsWith("urn:btmh:1220", ignoreCase = true) -> {
+                val hash = value.substring("urn:btmh:1220".length).trim()
+                if (hash.length == 64 && hash.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) {
+                    return hash
+                }
+            }
+        }
+    }
+    return null
+}
+
+private fun String.extractMagnetTrackers(): List<String> {
+    val query = substringAfter('?', missingDelimiterValue = "")
+    if (query.isEmpty()) return emptyList()
+    return buildList {
+        for (param in query.split('&')) {
+            val separator = param.indexOf('=')
+            if (separator <= 0) continue
+            val key = param.substring(0, separator)
+            if (!key.equals("tr", ignoreCase = true)) continue
+            val decoded = param.substring(separator + 1).decodeQueryComponent().trim()
+            if (decoded.isNotEmpty()) add(decoded)
+        }
+    }
+}
+
+private fun String.decodeQueryComponent(): String {
+    if ('%' !in this && '+' !in this) return this
+    val bytes = ArrayList<Byte>(length)
+    var index = 0
+    while (index < length) {
+        val ch = this[index]
+        when {
+            ch == '+' -> {
+                bytes.add(' '.code.toByte())
+                index += 1
+            }
+            ch == '%' && index + 2 < length -> {
+                val hi = this[index + 1].digitToIntOrNull(16)
+                val lo = this[index + 2].digitToIntOrNull(16)
+                if (hi != null && lo != null) {
+                    bytes.add(((hi shl 4) or lo).toByte())
+                    index += 3
+                } else {
+                    bytes.add(ch.code.toByte())
+                    index += 1
+                }
+            }
+            else -> {
+                ch.toString().encodeToByteArray().forEach(bytes::add)
+                index += 1
+            }
+        }
+    }
+    return bytes.toByteArray().decodeToString()
 }
 
 fun StreamItem.isSelectableForPlayback(debridEnabled: Boolean): Boolean =

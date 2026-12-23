@@ -137,6 +137,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 bufferedAheadMs = bufferedAheadMs,
                 downloadedBytes = p2pStats.downloadedBytes,
                 deliveredBytes = p2pStats.deliveredBytes,
+                byteProgressMidpoint = p2pSettingsUiState.prebufferMegabytes.toLong() * 1_048_576L,
             )
         }
     }
@@ -145,6 +146,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         playbackSnapshot.isLoading &&
         p2pStats != null &&
         !p2pSettingsUiState.hideTorrentStats
+    val showP2pLiveStats = isP2pPlaybackActive &&
+        initialLoadCompleted &&
+        p2pStats != null &&
+        !p2pSettingsUiState.hideTorrentStats &&
+        (controlsVisible || playbackSnapshot.isLoading)
     val p2pRebufferMessage = when {
         !showP2pRebufferStats -> null
         else -> {
@@ -462,6 +468,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 showP2pRebufferStats = showP2pRebufferStats,
                 p2pRebufferMessage = p2pRebufferMessage,
                 p2pRebufferProgress = p2pRebufferProgress,
+                p2pLiveStats = p2pStats,
+                showP2pLiveStats = showP2pLiveStats,
                 folded = fold != null,
             )
             SubtitleSyncByEarCard(
@@ -928,6 +936,8 @@ private fun BoxScope.RenderPlaybackOverlays(
     showP2pRebufferStats: Boolean,
     p2pRebufferMessage: String?,
     p2pRebufferProgress: Float?,
+    p2pLiveStats: P2pStreamingState.Streaming?,
+    showP2pLiveStats: Boolean,
     folded: Boolean,
 ) {
     runtime.run {
@@ -983,6 +993,8 @@ private fun BoxScope.RenderPlaybackOverlays(
         showP2pRebufferStats = showP2pRebufferStats,
         p2pRebufferMessage = p2pRebufferMessage,
         p2pRebufferProgress = p2pRebufferProgress,
+        p2pLiveStats = p2pLiveStats,
+        showP2pLiveStats = showP2pLiveStats,
         currentGestureFeedback = currentGestureFeedback,
         renderedGestureFeedback = renderedGestureFeedback,
         initialLoadCompleted = initialLoadCompleted,

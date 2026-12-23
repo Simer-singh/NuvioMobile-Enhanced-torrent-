@@ -57,6 +57,8 @@ import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pSettingsStorage
+import com.nuvio.app.features.p2p.clampP2pMaxConnections
+import com.nuvio.app.features.p2p.isValidP2pPort
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.player.SubtitleDevicePreferencesRepository
@@ -506,6 +508,15 @@ internal object SettingsConfigTransfer {
         P2pSettingsStorage.loadHideTorrentStats()?.let { put("hide_torrent_stats", it) }
         P2pSettingsStorage.loadTorrentProfile()?.let { put("torrent_profile", it) }
         P2pSettingsStorage.loadCacheSize()?.let { put("cache_size", it) }
+        P2pSettingsStorage.loadMaxConnections()?.let { put("max_connections", it) }
+        P2pSettingsStorage.loadListenPort()?.let { put("listen_port", it) }
+        P2pSettingsStorage.loadBindAddress()?.let { put("bind_address", it) }
+        P2pSettingsStorage.loadDhtEnabled()?.let { put("dht_enabled", it) }
+        P2pSettingsStorage.loadPexEnabled()?.let { put("pex_enabled", it) }
+        P2pSettingsStorage.loadLsdEnabled()?.let { put("lsd_enabled", it) }
+        P2pSettingsStorage.loadDeleteCacheOnExit()?.let { put("delete_cache_on_exit", it) }
+        P2pSettingsStorage.loadPrebufferMegabytes()?.let { put("prebuffer_megabytes", it) }
+        P2pSettingsStorage.loadReadAheadMegabytes()?.let { put("read_ahead_megabytes", it) }
     }
 
     private fun importP2pSettings(payload: JsonObject) {
@@ -514,6 +525,15 @@ internal object SettingsConfigTransfer {
         payload.boolean("hide_torrent_stats")?.let(P2pSettingsStorage::saveHideTorrentStats)
         payload.string("torrent_profile")?.let(P2pSettingsStorage::saveTorrentProfile)
         payload.string("cache_size")?.let(P2pSettingsStorage::saveCacheSize)
+        payload.int("max_connections")?.let { P2pSettingsStorage.saveMaxConnections(clampP2pMaxConnections(it)) }
+        payload.int("listen_port")?.takeIf(::isValidP2pPort)?.let(P2pSettingsStorage::saveListenPort)
+        payload.string("bind_address")?.trim()?.takeIf(String::isNotEmpty)?.let(P2pSettingsStorage::saveBindAddress)
+        payload.boolean("dht_enabled")?.let(P2pSettingsStorage::saveDhtEnabled)
+        payload.boolean("pex_enabled")?.let(P2pSettingsStorage::savePexEnabled)
+        payload.boolean("lsd_enabled")?.let(P2pSettingsStorage::saveLsdEnabled)
+        payload.boolean("delete_cache_on_exit")?.let(P2pSettingsStorage::saveDeleteCacheOnExit)
+        payload.int("prebuffer_megabytes")?.let { P2pSettingsStorage.savePrebufferMegabytes(it.coerceIn(1, 64)) }
+        payload.int("read_ahead_megabytes")?.let { P2pSettingsStorage.saveReadAheadMegabytes(it.coerceIn(4, 128)) }
         P2pSettingsRepository.onProfileChanged()
     }
 

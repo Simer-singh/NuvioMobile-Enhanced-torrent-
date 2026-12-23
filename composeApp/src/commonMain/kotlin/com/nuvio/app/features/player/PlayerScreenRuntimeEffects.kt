@@ -25,9 +25,13 @@ import androidx.compose.runtime.setValue
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.downloads.SmartDownloadsManager
+import com.nuvio.app.features.p2p.P2pErrorKind
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.p2p.P2pStreamingException
+import com.nuvio.app.features.p2p.classifyP2pError
+import com.nuvio.app.features.p2p.shouldTriggerSourceFallback
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
@@ -215,6 +219,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                     fileIdx = requestedFileIdx,
                     filename = requestedFilename,
                     trackers = requestedTrackers,
+                    fileMustInclude = listOfNotNull(activeStream?.fileMustInclude),
                 ),
             )
             if (activeTorrentInfoHash == infoHash && activeTorrentFileIdx == requestedFileIdx) {
@@ -226,25 +231,35 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            errorMessage = getString(
+            val kind = (error as? P2pStreamingException)?.kind ?: classifyP2pError(error.message)
+            val message = getString(
                 Res.string.player_error_failed_start_torrent,
-                error.message ?: genericUnknownLabel,
+                formatP2pErrorDetail(kind, error.message ?: genericUnknownLabel),
             )
-            controlsVisible = !playerControlsLocked
-            initialLoadCompleted = true
+            if (!kind.shouldTriggerSourceFallback() || !tryFallbackToNextSourceAfterError(message)) {
+                errorMessage = message
+                controlsVisible = !playerControlsLocked
+                initialLoadCompleted = true
+            }
         }
     }
 
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            val message = getString(
+                Res.string.player_error_torrent,
+                formatP2pErrorDetail(state.kind, state.message),
+            )
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null
             playbackSnapshot = PlayerPlaybackSnapshot()
-            initialLoadCompleted = true
-            errorMessage = getString(Res.string.player_error_torrent, state.message)
-            controlsVisible = !playerControlsLocked
+            if (!state.kind.shouldTriggerSourceFallback() || !tryFallbackToNextSourceAfterError(message)) {
+                initialLoadCompleted = true
+                errorMessage = message
+                controlsVisible = !playerControlsLocked
+            }
         }
     }
 

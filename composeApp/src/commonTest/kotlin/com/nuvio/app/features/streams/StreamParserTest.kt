@@ -195,6 +195,48 @@ class StreamParserTest {
     }
 
     @Test
+    fun `parse supports stremio-core announce alias, fileMustInclude array, magnet trackers, and v2 hash`() {
+        val v2Hash = "b".repeat(64)
+        val streams = StreamParser.parse(
+            payload =
+                """
+                {
+                  "streams": [
+                    {
+                      "infoHash": "0123456789abcdef0123456789abcdef01234567",
+                      "fileIdx": 2,
+                      "announce": ["tracker:udp://tracker.one:1337/announce", "udp://tracker.two:6969/announce", "dht:127.0.0.1:6881"],
+                      "fileMustInclude": ["S01E02", "1080p"],
+                      "name": "Season Pack"
+                    },
+                    {
+                      "url": "magnet:?xt=urn:btmh:1220$v2Hash&tr=udp%3A%2F%2Ftracker.three%3A6969%2Fannounce",
+                      "name": "v2 Magnet"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            addonName = "Addon",
+            addonId = "addon.id",
+        )
+
+        val torrent = streams[0]
+        assertTrue(torrent.isTorrentStream)
+        assertEquals(2, torrent.p2pFileIdx)
+        assertEquals("S01E02", torrent.fileMustInclude)
+        assertEquals(
+            listOf("udp://tracker.one:1337/announce", "udp://tracker.two:6969/announce"),
+            torrent.p2pTrackers,
+        )
+        assertEquals(listOf("127.0.0.1:6881"), torrent.p2pDhtSeeds)
+
+        val magnet = streams[1]
+        assertTrue(magnet.isTorrentStream)
+        assertEquals(v2Hash, magnet.p2pInfoHash)
+        assertEquals(listOf("udp://tracker.three:6969/announce"), magnet.p2pTrackers)
+    }
+
+    @Test
     fun `parse keeps stream subtitles and skips invalid entries`() {
         val streams = StreamParser.parse(
             payload =

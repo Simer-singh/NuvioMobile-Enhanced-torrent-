@@ -30,10 +30,12 @@ internal fun p2pInitialLoadingProgress(
     bufferedAheadMs: Long,
     downloadedBytes: Long,
     deliveredBytes: Long,
+    byteProgressMidpoint: Long = P2pInitialByteProgressMidpoint,
 ): Float {
-    val networkProgress = saturatingProgress(downloadedBytes, P2pInitialByteProgressMidpoint) *
+    val safeMidpoint = byteProgressMidpoint.coerceAtLeast(1L)
+    val networkProgress = saturatingProgress(downloadedBytes, safeMidpoint) *
         P2pInitialNetworkStageWeight
-    val deliveryProgress = saturatingProgress(deliveredBytes, P2pInitialByteProgressMidpoint) *
+    val deliveryProgress = saturatingProgress(deliveredBytes, safeMidpoint) *
         P2pInitialDeliveryStageWeight
     val engineProgress = networkProgress + deliveryProgress
     val playerProgress = if (bufferedAheadMs > 0L) {
@@ -49,6 +51,28 @@ internal fun p2pInitialLoadingProgress(
 private fun saturatingProgress(value: Long, midpoint: Long): Float {
     val safeValue = value.coerceAtLeast(0L).toDouble()
     return (safeValue / (safeValue + midpoint.toDouble())).toFloat()
+}
+
+internal fun formatP2pErrorDetail(
+    kind: com.nuvio.app.features.p2p.P2pErrorKind,
+    rawMessage: String,
+): String = when (kind) {
+    com.nuvio.app.features.p2p.P2pErrorKind.DEAD_TORRENT ->
+        "No active seeds or peers found ($rawMessage)"
+    com.nuvio.app.features.p2p.P2pErrorKind.METADATA_TIMEOUT ->
+        "Timed out fetching torrent metadata — check peers/network ($rawMessage)"
+    com.nuvio.app.features.p2p.P2pErrorKind.MISSING_FILE_INDEX ->
+        "Requested file is missing from this torrent ($rawMessage)"
+    com.nuvio.app.features.p2p.P2pErrorKind.INVALID_INFO_HASH ->
+        "Invalid torrent identifier ($rawMessage)"
+    com.nuvio.app.features.p2p.P2pErrorKind.FIREWALL_OR_PORT_BLOCK ->
+        "Port blocked or already in use — try Auto port in P2P settings ($rawMessage)"
+    com.nuvio.app.features.p2p.P2pErrorKind.STORAGE_LIMIT ->
+        "Insufficient storage or cache limit reached ($rawMessage)"
+    com.nuvio.app.features.p2p.P2pErrorKind.P2P_DISABLED ->
+        rawMessage
+    com.nuvio.app.features.p2p.P2pErrorKind.UNKNOWN ->
+        rawMessage
 }
 
 internal val PlayerSideGestureSystemEdgeExclusion = 72.dp
