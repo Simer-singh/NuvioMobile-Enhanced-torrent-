@@ -32,7 +32,7 @@ internal class FetchBridge(
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun register(runtime: QuickJs) {
-        runtime.function("__native_fetch") { args ->
+        runtime.asyncFunction("__native_fetch") { args ->
             val url = args.getOrNull(0)?.toString() ?: ""
             val method = args.getOrNull(1)?.toString() ?: "GET"
             val headersJson = args.getOrNull(2)?.toString() ?: "{}"
@@ -41,6 +41,8 @@ internal class FetchBridge(
             val followRedirects = args.getOrNull(5) as? Boolean ?: true
             try {
                 performNativeFetch(url, method, headersJson, bodyKind, body, followRedirects)
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
             } catch (t: Throwable) {
                 log.e(t) { "Fetch bridge error for $method $url" }
                 InAppLogger.error(
@@ -62,7 +64,7 @@ internal class FetchBridge(
         }
     }
 
-    private fun performNativeFetch(
+    private suspend fun performNativeFetch(
         url: String,
         method: String,
         headersJson: String,
@@ -86,17 +88,15 @@ internal class FetchBridge(
         if (remainingMs != null && remainingMs <= 0L) {
             error("Scraper time limit reached")
         }
-        val response = runBlocking {
-            withTimeout(remainingMs ?: PLUGIN_TIMEOUT_MS) {
-                httpRequestRaw(
-                    method = method,
-                    url = url,
-                    headers = headers,
-                    body = if (bodyKind == "text") body else "",
-                    followRedirects = followRedirects,
-                    bodyBytes = decodeBinaryBody(bodyKind, body),
-                )
-            }
+        val response = withTimeout(remainingMs ?: PLUGIN_TIMEOUT_MS) {
+            httpRequestRaw(
+                method = method,
+                url = url,
+                headers = headers,
+                body = if (bodyKind == "text") body else "",
+                followRedirects = followRedirects,
+                bodyBytes = decodeBinaryBody(bodyKind, body),
+            )
         }
 
         val responseLogMessage = "$method ${InAppLogger.redactUrl(url)} -> ${response.status} ${response.statusText} " +
@@ -132,8 +132,10 @@ internal class FetchBridge(
         else -> error("Unsupported fetch body kind: $bodyKind")
     }
 
-    private fun RawHttpResponse.isPlainUtf8Body(): Boolean =
-        body.indexOf(NUL_CHAR) < 0 && body.encodeToByteArray().contentEquals(bodyBytes)
+    private fun RawHttpResponse.isPlainUtf8Body(): Boolean {
+        if (body.indexOf(NUL_CHAR) >= 0 || body.indexOf('\uFFFD') >= 0) return false
+        return bodyBytes.none { it == 0.toByte() }
+    }
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun encodeBase64(bytes: ByteArray): String = Base64.encode(bytes)

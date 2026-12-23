@@ -221,13 +221,13 @@ object AuthRepository {
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)
         AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
         validatedRemoteUserId = null
-        val remoteSignOut = if (wasAnonymous) {
+        val remoteSignOut = if (wasAnonymous || !SupabaseProvider.isConfigured()) {
             Result.success(Unit)
         } else {
             runCatching { SupabaseProvider.client.auth.signOut() }
         }
 
-        val fallbackSessionClear = if (remoteSignOut.isFailure) {
+        val fallbackSessionClear = if (remoteSignOut.isFailure && SupabaseProvider.isConfigured()) {
             runCatching { SupabaseProvider.client.auth.clearSession() }
                 .onFailure { error -> log.w(error) { "Failed to clear Supabase session after sign-out failure" } }
         } else {
@@ -260,7 +260,11 @@ object AuthRepository {
         val anonymousClear = runCatching { AuthStorage.clearAnonymousUserId() }
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)
         validatedRemoteUserId = null
-        val sessionClear = runCatching { SupabaseProvider.client.auth.clearSession() }
+        val sessionClear = if (SupabaseProvider.isConfigured()) {
+            runCatching { SupabaseProvider.client.auth.clearSession() }
+        } else {
+            Result.success(Unit)
+        }
         _state.value = AuthState.Unauthenticated
         val failure = anonymousClear.exceptionOrNull() ?: sessionClear.exceptionOrNull()
         val cancellation = sessionClear.exceptionOrNull() as? CancellationException
@@ -327,6 +331,11 @@ object AuthRepository {
 
     suspend fun deleteAccount(): Result<Unit> = try {
         _error.value = null
+        if (!SupabaseProvider.isConfigured()) {
+            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            _error.value = message
+            return Result.failure(IllegalStateException(message))
+        }
         val accountUserId = (state.value as? AuthState.Authenticated)?.userId
         SupabaseProvider.client.functions.invoke("delete-account")
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)

@@ -60,6 +60,7 @@ internal actual object MemberAssetStorage {
     actual fun clearAccess() {
         NSUserDefaults.standardUserDefaults.removeObjectForKey(accessPayloadKey)
         NSFileManager.defaultManager.removeItemAtPath(legacyBrandingPath, null)
+        NSFileManager.defaultManager.removeItemAtPath(avatarDirectory, null)
     }
 
     private fun writeFile(directory: String, path: String, bytes: ByteArray): Boolean {

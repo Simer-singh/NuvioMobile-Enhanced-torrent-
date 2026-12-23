@@ -115,19 +115,27 @@ internal suspend fun resolveTorboxAliasMatches(
         return mapOf(requestedHashes.single() to item)
     }
     val resolved = cached.toMutableMap()
+    val semaphore = kotlinx.coroutines.sync.Semaphore(6)
     val matches = coroutineScope {
         requestedHashes
             .filter { it !in resolved }
             .map { hash ->
                 async {
-                    val item = try {
-                        fetchCached(hash)?.values?.firstOrNull()
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        null
+                    semaphore.acquire()
+                    try {
+                        val item = try {
+                            kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                                fetchCached(hash)?.values?.firstOrNull()
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            null
+                        }
+                        hash to item
+                    } finally {
+                        semaphore.release()
                     }
-                    hash to item
                 }
             }
             .awaitAll()

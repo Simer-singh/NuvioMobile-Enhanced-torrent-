@@ -57,6 +57,19 @@ internal fun availableAvatarCatalog(
     hasMemberAccess: Boolean,
 ): List<AvatarCatalogItem> = standardCatalog + if (hasMemberAccess) memberCatalog else emptyList()
 
+internal val DefaultFallbackAvatarCatalog: List<AvatarCatalogItem> =
+    PROFILE_COLORS.mapIndexed { index, colorHex ->
+        AvatarCatalogItem(
+            id = "local_color_${index + 1}",
+            displayName = "Color ${index + 1}",
+            storagePath = "",
+            category = "color",
+            sortOrder = index,
+            isActive = true,
+            bgColor = colorHex,
+        )
+    }
+
 object AvatarRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("AvatarRepository")
@@ -64,6 +77,12 @@ object AvatarRepository {
 
     private val _avatars = MutableStateFlow<List<AvatarCatalogItem>>(emptyList())
     val avatars: StateFlow<List<AvatarCatalogItem>> = _avatars.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
 
     private var standardCatalog = emptyList<AvatarCatalogItem>()
     private var memberCatalog = emptyList<AvatarCatalogItem>()
@@ -77,11 +96,28 @@ object AvatarRepository {
     private var lastStandardRefresh: TimeMark? = null
     private var lastMemberRefresh: TimeMark? = null
 
+    fun clearLocalState() {
+        standardCatalog = emptyList()
+        memberCatalog = emptyList()
+        memberCatalogMetadata = emptyList()
+        standardLoaded = false
+        cacheHydrated = false
+        hasMemberAccess = false
+        lastStandardRefresh = null
+        lastMemberRefresh = null
+        _isLoading.value = false
+        _loadFailed.value = false
+        _avatars.value = emptyList()
+    }
+
     suspend fun shareableImageUrl(profile: NuvioProfile): String? {
-        val storage = "${ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/"
+        val backendUrl = ServerConfigurationRepository.active.value.backendUrl.trim().trimEnd('/')
+        if (backendUrl.isEmpty()) return null
+        val storage = "$backendUrl/storage/v1/object/"
         normalizedAvatarUrl(profile.avatarUrl)?.let { url -> return url.takeIf { it.startsWith(storage) } }
         val avatar = profile.avatarId?.let { id -> avatars.value.firstOrNull { it.id == id } } ?: return null
         if (!avatar.memberOnly) return avatar.storagePath.takeIf { it.isNotBlank() }?.let(::avatarStorageUrl)
+        if (!SupabaseProvider.isConfigured()) return null
         return try {
             SupabaseProvider.client.storage[MemberAvatarBucket].createSignedUrl(avatar.storagePath, 1.days)
         } catch (error: CancellationException) {
@@ -162,7 +198,16 @@ object AvatarRepository {
 
     private suspend fun fetchStandardCatalog() {
         if (standardFetchInFlight) return
+        if (!SupabaseProvider.isConfigured()) {
+            log.w { "Avatar catalog unavailable: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY; using local color avatars" }
+            _isLoading.value = false
+            _loadFailed.value = true
+            publishCatalog()
+            return
+        }
         standardFetchInFlight = true
+        _isLoading.value = true
+        _loadFailed.value = false
         try {
             val result = SupabaseProvider.client.postgrest.rpc("get_avatar_catalog")
             val items = result.decodeList<AvatarCatalogItem>()
@@ -170,20 +215,25 @@ object AvatarRepository {
                 compareBy({ it.category }, { it.sortOrder }),
             )
             standardLoaded = true
+            _loadFailed.value = false
             lastStandardRefresh = TimeSource.Monotonic.markNow()
             publishCatalog()
             saveCachedCatalog()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            log.e(error) { "Failed to fetch avatar catalog" }
+            log.e(error) { "Failed to fetch avatar catalog; falling back to local color avatars if empty" }
+            _loadFailed.value = true
+            publishCatalog()
         } finally {
+            _isLoading.value = false
             standardFetchInFlight = false
         }
     }
 
     private suspend fun fetchMemberCatalog() {
         if (memberFetchInFlight) return
+        if (!SupabaseProvider.isConfigured()) return
         memberFetchInFlight = true
         try {
             val remote = SupabaseProvider.client.postgrest
@@ -211,9 +261,13 @@ object AvatarRepository {
         return try {
             val cacheKey = memberAvatarCacheKey(item)
             val localImageUrl = MemberAssetStorage.loadProfileAvatar(cacheKey)
-                ?: SupabaseProvider.client.storage[MemberAvatarBucket]
-                    .downloadAuthenticated(item.storagePath)
-                    .let { bytes -> MemberAssetStorage.saveProfileAvatar(cacheKey, bytes) }
+                ?: if (SupabaseProvider.isConfigured()) {
+                    SupabaseProvider.client.storage[MemberAvatarBucket]
+                        .downloadAuthenticated(item.storagePath)
+                        .let { bytes -> MemberAssetStorage.saveProfileAvatar(cacheKey, bytes) }
+                } else {
+                    null
+                }
                 ?: return null
             item.toAvatarCatalogItem(localImageUrl)
         } catch (error: CancellationException) {
@@ -260,8 +314,13 @@ object AvatarRepository {
     }
 
     private fun publishCatalog() {
+        val effectiveStandard = when {
+            standardCatalog.isNotEmpty() -> standardCatalog
+            !SupabaseProvider.isConfigured() || _loadFailed.value -> DefaultFallbackAvatarCatalog
+            else -> emptyList()
+        }
         _avatars.value = availableAvatarCatalog(
-            standardCatalog = standardCatalog,
+            standardCatalog = effectiveStandard,
             memberCatalog = memberCatalog,
             hasMemberAccess = hasMemberAccess,
         )

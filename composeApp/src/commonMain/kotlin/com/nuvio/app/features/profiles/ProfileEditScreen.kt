@@ -81,13 +81,15 @@ fun ProfileEditScreen(
     }
     val fallbackColorHex = currentProfile?.avatarColorHex ?: PROFILE_COLORS.first()
 
-    var name by rememberSaveable { mutableStateOf(currentProfile?.name ?: "") }
-    var selectedAvatarId by rememberSaveable { mutableStateOf(currentProfile?.avatarId) }
-    var avatarUrl by rememberSaveable { mutableStateOf(currentProfile?.avatarUrl.orEmpty()) }
-    var selectedBackgroundId by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundId) }
-    var selectedBackgroundUrl by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundUrl) }
-    var customBackgroundUrlInput by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundUrl.orEmpty()) }
-    var usesPrimaryAddons by rememberSaveable { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
+    val editorKey = if (isNew) "new" else "edit_${currentProfile?.profileIndex ?: -1}_${currentProfile?.userId.orEmpty()}"
+    var name by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.name ?: "") }
+    var selectedAvatarId by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.avatarId) }
+    var lastCatalogAvatarId by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.avatarId) }
+    var avatarUrl by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.avatarUrl.orEmpty()) }
+    var selectedBackgroundId by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.profileBackgroundId) }
+    var selectedBackgroundUrl by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.profileBackgroundUrl) }
+    var customBackgroundUrlInput by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.profileBackgroundUrl.orEmpty()) }
+    var usesPrimaryAddons by rememberSaveable(editorKey) { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
     var isSaving by remember { mutableStateOf(false) }
     var createError by remember { mutableStateOf<StringResource?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -127,6 +129,8 @@ fun ProfileEditScreen(
     val canChooseBackground = !isNew && memberAccess.entitlements.includes(CosmeticEntitlement.PROFILE_BACKGROUNDS)
 
     val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
+    val avatarsLoading by AvatarRepository.isLoading.collectAsStateWithLifecycle()
+    val avatarsLoadFailed by AvatarRepository.loadFailed.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         AvatarRepository.refreshAvatars()
     }
@@ -136,6 +140,7 @@ fun ProfileEditScreen(
     LaunchedEffect(isNew, avatars, selectedAvatarId, avatarUrl) {
         if (isNew && avatarUrl.isBlank() && selectedAvatarId == null && avatars.isNotEmpty()) {
             selectedAvatarId = avatars.first().id
+            lastCatalogAvatarId = avatars.first().id
         }
     }
 
@@ -169,7 +174,7 @@ fun ProfileEditScreen(
                         usesPrimaryAddons = usesPrimaryAddons,
                     )
                 } else {
-                    ProfileRepository.updateProfile(
+                    val updated = ProfileRepository.updateProfile(
                         profileIndex = currentProfile!!.profileIndex,
                         name = name,
                         avatarColorHex = avatarColorHex,
@@ -179,7 +184,7 @@ fun ProfileEditScreen(
                         profileBackgroundUrl = selectedBackgroundUrl,
                         usesPrimaryAddons = usesPrimaryAddons,
                     )
-                    ProfileCreationResult.Created
+                    if (updated) ProfileCreationResult.Created else ProfileCreationResult.Failed
                 }
             } finally {
                 isSaving = false
@@ -239,7 +244,12 @@ fun ProfileEditScreen(
                         onValueChange = { value ->
                             avatarUrl = value
                             if (value.isNotBlank()) {
+                                if (selectedAvatarId != null) {
+                                    lastCatalogAvatarId = selectedAvatarId
+                                }
                                 selectedAvatarId = null
+                            } else if (selectedAvatarId == null && lastCatalogAvatarId != null) {
+                                selectedAvatarId = lastCatalogAvatarId
                             }
                         },
                         placeholder = stringResource(Res.string.profile_custom_avatar_url_placeholder),
@@ -337,14 +347,24 @@ fun ProfileEditScreen(
                     )
                     Text(
                         text = selectedAvatarItem?.displayName
-                            ?: if (avatars.isEmpty()) {
-                                stringResource(Res.string.profile_loading_avatars)
-                            } else {
-                                stringResource(Res.string.profile_select_avatar)
+                            ?: when {
+                                avatarsLoading && avatars.isEmpty() -> stringResource(Res.string.profile_loading_avatars)
+                                avatarsLoadFailed -> "Using local color avatars (server avatar catalog unavailable)."
+                                avatars.isEmpty() -> "No avatars available yet."
+                                else -> stringResource(Res.string.profile_select_avatar)
                             },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (avatarsLoadFailed && !avatarsLoading) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                scope.launch { AvatarRepository.refreshAvatars(force = true) }
+                            },
+                        ) {
+                            Text(text = "Retry loading server avatars")
+                        }
+                    }
 
                     AvatarPicker(
                         avatars = avatars,
@@ -352,6 +372,7 @@ fun ProfileEditScreen(
                         onAvatarSelected = { avatar ->
                             avatarUrl = ""
                             selectedAvatarId = avatar.id
+                            lastCatalogAvatarId = avatar.id
                         },
                     )
                 }

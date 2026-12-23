@@ -14,17 +14,24 @@ import io.github.jan.supabase.postgrest.rpc
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -429,51 +436,66 @@ actual object PluginRepository {
             val manifest = PluginManifestParser.parse(payload)
             val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
 
-            val scrapers = manifest.scrapers
-                .filter { scraper -> scraper.isSupportedOnCurrentPlatform() }
-                .mapNotNull { info ->
-                    val codeUrl = if (info.filename.startsWith("http://") || info.filename.startsWith("https://")) {
-                        info.filename
-                    } else {
-                        "$baseUrl/${info.filename.trimStart('/')}"
-                    }
-                    runCatching {
-                        val code = httpGetText(codeUrl)
-                        val scraperId = "${manifestUrl.lowercase()}:${info.id}"
-                        val cached = PluginStorage.saveScraperCode(
-                            profileId = storageProfileId,
-                            scraperId = scraperId,
-                            code = code,
-                            overwrite = true,
-                        )
-                        if (!cached) {
-                            log.w { "Failed to cache plugin scraper $scraperId" }
-                        }
-                        val previous = previousScrapers[scraperId]
-                        val enabled = when {
-                            !info.enabled -> false
-                            previous != null -> previous.enabled
-                            else -> info.enabled
-                        }
+            val downloadSemaphore = Semaphore(6)
+            val scrapers = coroutineScope {
+                manifest.scrapers
+                    .filter { scraper -> scraper.isSupportedOnCurrentPlatform() }
+                    .map { info ->
+                        async {
+                            val codeUrl = if (info.filename.startsWith("http://") || info.filename.startsWith("https://")) {
+                                info.filename
+                            } else {
+                                "$baseUrl/${info.filename.trimStart('/')}"
+                            }
+                            downloadSemaphore.withPermit {
+                                try {
+                                    val code = withTimeoutOrNull(15_000L) {
+                                        httpGetText(codeUrl)
+                                    } ?: return@withPermit null
+                                    val scraperId = "${manifestUrl.lowercase()}:${info.id}"
+                                    val cached = PluginStorage.saveScraperCode(
+                                        profileId = storageProfileId,
+                                        scraperId = scraperId,
+                                        code = code,
+                                        overwrite = true,
+                                    )
+                                    if (!cached) {
+                                        log.w { "Failed to cache plugin scraper $scraperId" }
+                                    }
+                                    val previous = previousScrapers[scraperId]
+                                    val enabled = when {
+                                        !info.enabled -> false
+                                        previous != null -> previous.enabled
+                                        else -> info.enabled
+                                    }
 
-                        PluginScraper(
-                            id = scraperId,
-                            repositoryUrl = manifestUrl,
-                            name = info.name,
-                            description = info.description.orEmpty(),
-                            version = info.version,
-                            filename = info.filename,
-                            supportedTypes = info.supportedTypes,
-                            enabled = enabled,
-                            manifestEnabled = info.enabled,
-                            hasSettings = info.hasSettings,
-                            logo = info.logo,
-                            contentLanguage = info.contentLanguage ?: emptyList(),
-                            formats = info.formats ?: info.supportedFormats,
-                            code = code,
-                        )
-                    }.getOrNull()
-                }
+                                    PluginScraper(
+                                        id = scraperId,
+                                        repositoryUrl = manifestUrl,
+                                        name = info.name,
+                                        description = info.description.orEmpty(),
+                                        version = info.version,
+                                        filename = info.filename,
+                                        supportedTypes = info.supportedTypes,
+                                        enabled = enabled,
+                                        manifestEnabled = info.enabled,
+                                        hasSettings = info.hasSettings,
+                                        logo = info.logo,
+                                        contentLanguage = info.contentLanguage ?: emptyList(),
+                                        formats = info.formats ?: info.supportedFormats,
+                                        code = code,
+                                    )
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                            }
+                        }
+                    }
+                    .awaitAll()
+                    .filterNotNull()
+            }
 
             val repo = PluginRepositoryItem(
                 manifestUrl = manifestUrl,

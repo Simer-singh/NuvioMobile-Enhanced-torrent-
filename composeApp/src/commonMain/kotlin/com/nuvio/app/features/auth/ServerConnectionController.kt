@@ -113,8 +113,12 @@ object ServerConnectionController {
                     return@launch
                 }
                 SupabaseProvider.reset()
+                com.nuvio.app.features.profiles.AvatarRepository.clearLocalState()
                 AuthRepository.reinitialize()
                 NetworkStatusRepository.requestRefresh(force = true)
+                scope.launch {
+                    com.nuvio.app.features.profiles.AvatarRepository.refreshAvatars(force = true)
+                }
                 _state.value = ServerConnectionUiState(
                     activeServer = ServerConfigurationRepository.active.value,
                 )

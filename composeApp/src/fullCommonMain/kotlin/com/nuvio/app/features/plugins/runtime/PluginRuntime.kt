@@ -124,7 +124,7 @@ internal object PluginRuntime {
                         addModule(UrlBridge())
                         addModule(CryptoBridge())
                     }.registerAll(this)
-                    evaluate<Any?>(JsBindings.staticPolyfillCode)
+                    evaluate<Any?>(JsRuntime.polyfillBytecode(this))
 
                     val wrappedCode = """
                         var module = { exports: {} };
@@ -197,11 +197,10 @@ internal object PluginRuntime {
         }
 
         try {
-            jsRuntime.use {
+            val rawResult = jsRuntime.use {
                 hostRegistry.registerAll(this)
 
-                val settingsJson = JsonObject(scraperSettings).toString()
-                evaluate<Any?>(JsBindings.staticPolyfillCode)
+                evaluate<Any?>(JsRuntime.polyfillBytecode(this))
 
                 val wrappedCode = """
                     var module = { exports: {} };
@@ -234,13 +233,11 @@ internal object PluginRuntime {
                     })();
                 """.trimIndent()
                 evaluate<Any?>(callCode)
-                
                 deferred.await()
             }
-            
-            // Result is captured inside use block, but returned outside to satisfy compiler
-            val rawResult = deferred.await()
-            val parsedResults = parseJsonResults(rawResult)
+
+            val unknownLabel = getString(Res.string.generic_unknown)
+            val parsedResults = parseJsonResults(rawResult, unknownLabel)
             InAppLogger.debug(
                 "Plugins/Runtime",
                 "Parsed scraper=$scraperId rawLength=${rawResult.length} results=${parsedResults.size}",
@@ -251,7 +248,7 @@ internal object PluginRuntime {
         }
     }
 
-    private fun parseJsonResults(rawJson: String): List<PluginRuntimeResult> {
+    private fun parseJsonResults(rawJson: String, unknownLabel: String): List<PluginRuntimeResult> {
         return runCatching {
             val array = json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
             array.mapNotNull { element ->
@@ -289,7 +286,7 @@ internal object PluginRuntime {
                 }?.takeIf { it.isNotEmpty() }
 
                 PluginRuntimeResult(
-                    title = item.stringOrNull("title") ?: item.stringOrNull("name") ?: runBlocking { getString(Res.string.generic_unknown) },
+                    title = item.stringOrNull("title") ?: item.stringOrNull("name") ?: unknownLabel,
                     name = item.stringOrNull("name"),
                     url = url,
                     quality = item.stringOrNull("quality"),

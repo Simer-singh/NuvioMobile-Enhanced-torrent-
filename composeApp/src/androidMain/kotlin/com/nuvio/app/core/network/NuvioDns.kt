@@ -26,6 +26,7 @@ internal object NuvioDns : Dns {
     private class CachedLookup(val addresses: List<InetAddress>, val expiresAtMs: Long)
 
     private val cache = ConcurrentHashMap<String, CachedLookup>()
+    private val inFlightLocks = ConcurrentHashMap<String, Any>()
 
     override fun lookup(hostname: String): List<InetAddress> {
         val current = provider
@@ -37,21 +38,31 @@ internal object NuvioDns : Dns {
         val now = SystemClock.elapsedRealtime()
         cache[key]?.takeIf { it.expiresAtMs > now }?.let { return it.addresses }
 
-        val answer = try {
-            DohClient.resolve(endpoint, hostname)
-        } catch (error: IOException) {
-            log.w { "DoH lookup via ${current.displayName} failed for $hostname, using system DNS: ${error.message}" }
-            return Dns.SYSTEM.lookup(hostname)
+        val keyLock = inFlightLocks.computeIfAbsent(key) { Any() }
+        return synchronized(keyLock) {
+            try {
+                val checkedNow = SystemClock.elapsedRealtime()
+                cache[key]?.takeIf { it.expiresAtMs > checkedNow }?.let { return@synchronized it.addresses }
+
+                val answer = try {
+                    DohClient.resolve(endpoint, hostname)
+                } catch (error: IOException) {
+                    log.w { "DoH lookup via ${current.displayName} failed for $hostname, using system DNS: ${error.message}" }
+                    return@synchronized Dns.SYSTEM.lookup(hostname)
+                }
+                if (answer.addresses.isEmpty()) {
+                    throw UnknownHostException("$hostname has no address (DNS over HTTPS via ${current.displayName})")
+                }
+                if (cache.size > 512) {
+                    cache.entries.removeIf { it.value.expiresAtMs <= checkedNow }
+                    if (cache.size > 512) cache.clear()
+                }
+                cache[key] = CachedLookup(answer.addresses, checkedNow + answer.ttlSeconds.coerceIn(60L, 3_600L) * 1_000L)
+                answer.addresses
+            } finally {
+                inFlightLocks.remove(key, keyLock)
+            }
         }
-        if (answer.addresses.isEmpty()) {
-            throw UnknownHostException("$hostname has no address (DNS over HTTPS via ${current.displayName})")
-        }
-        if (cache.size > 512) {
-            cache.entries.removeIf { it.value.expiresAtMs <= now }
-            if (cache.size > 512) cache.clear()
-        }
-        cache[key] = CachedLookup(answer.addresses, now + answer.ttlSeconds.coerceIn(60L, 3_600L) * 1_000L)
-        return answer.addresses
     }
 
     private val ipv4Literal = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
@@ -107,8 +118,9 @@ internal object DohClient {
             runCatching { query(endpoint, hostname, TYPE_AAAA) }.getOrNull()
         }
         val v4 = query(endpoint, hostname, TYPE_A)
+        val v6TimeoutMs = if (v4.addresses.isNotEmpty()) 200L else 1_500L
         val v6 = try {
-            v6Future.get(1_500L, TimeUnit.MILLISECONDS)
+            v6Future.get(v6TimeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
             v6Future.cancel(true)
             null

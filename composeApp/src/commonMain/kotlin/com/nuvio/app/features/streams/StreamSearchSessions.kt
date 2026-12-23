@@ -34,6 +34,8 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
 import org.jetbrains.compose.resources.getString
 
+private const val ADDON_STREAM_FETCH_TIMEOUT_MS = 15_000L
+
 /** One source search: the same title, episode and source setup for the same profile. */
 internal data class StreamSearchKey(
     val profileId: Int,
@@ -303,7 +305,9 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 "Fetching streams addon=${addon.addonName} addonId=${addon.addonId} url=${InAppLogger.redactUrl(url)}",
             )
             val group = runCatchingUnlessCancelled {
-                val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+                val payload = kotlinx.coroutines.withTimeoutOrNull(ADDON_STREAM_FETCH_TIMEOUT_MS) {
+                    fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+                } ?: error("Addon timed out after ${ADDON_STREAM_FETCH_TIMEOUT_MS / 1_000}s")
                 StreamParser.parse(
                     payload = payload,
                     addonName = addon.addonName,
@@ -322,7 +326,14 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
                 },
             )
-            onCompletion(StreamLoadCompletion.Addon(group.withDebridAvailability()))
+            if (group.streams.isNotEmpty() &&
+                LocalDebridAvailabilityService.hasPendingCacheCheck(listOf(group), setOf(group.addonId))
+            ) {
+                onCompletion(StreamLoadCompletion.Addon(group))
+                onCompletion(StreamLoadCompletion.Addon(group.withDebridAvailability()))
+            } else {
+                onCompletion(StreamLoadCompletion.Addon(group))
+            }
         }
     }
 

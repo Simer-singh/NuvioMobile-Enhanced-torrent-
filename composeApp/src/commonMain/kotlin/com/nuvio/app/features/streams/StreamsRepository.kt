@@ -594,6 +594,20 @@ object StreamsRepository {
                         if (!completion.error.isNullOrBlank() && pluginFirstErrorByAddonId[completion.addonId].isNullOrBlank()) {
                             pluginFirstErrorByAddonId[completion.addonId] = completion.error
                         }
+                        val presentedIncoming = if (completion.streams.isEmpty()) {
+                            emptyList()
+                        } else {
+                            badges.present(
+                                AddonStreamGroup(
+                                    addonName = "",
+                                    addonId = completion.addonId,
+                                    streams = completion.streams,
+                                    isLoading = false,
+                                ),
+                            ) { stream ->
+                                DebridStreamPresentation.rendersBadges(stream, debridSettings)
+                            }.streams
+                        }
 
                         _uiState.update { current ->
                             val updated = StreamAutoPlaySelector.orderAddonStreams(
@@ -601,10 +615,10 @@ object StreamsRepository {
                                     if (group.addonId != completion.addonId) {
                                         group
                                     } else {
-                                        val mergedStreams = if (completion.streams.isEmpty()) {
+                                        val mergedStreams = if (presentedIncoming.isEmpty()) {
                                             group.streams
                                         } else {
-                                            (group.streams + StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules))
+                                            (group.streams + presentedIncoming)
                                                 .sortedForGroupedDisplay()
                                         }
                                         val stillLoading = remaining > 0

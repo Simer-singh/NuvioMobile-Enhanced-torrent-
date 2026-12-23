@@ -37,4 +37,33 @@ class AvatarAccessTest {
         assertEquals("file:///cache/supporter-gold.png", avatarImageUrl(supporter))
         assertNull(avatarImageUrl(supporter.copy(localImageUrl = null)))
     }
+
+    @Test
+    fun avatarStorageUrlHandlesAbsoluteAndBlankBackend() {
+        assertEquals("https://cdn.example.com/a.png", avatarStorageUrl("https://cdn.example.com/a.png"))
+        assertNull(avatarStorageUrl(""))
+        assertNull(avatarStorageUrl("   "))
+        val backendUrl = com.nuvio.app.core.network.ServerConfigurationRepository.active.value.backendUrl.trim().trimEnd('/')
+        if (backendUrl.isEmpty()) {
+            assertNull(avatarStorageUrl("characters/hero.png"))
+        } else {
+            assertEquals(
+                "$backendUrl/storage/v1/object/public/avatars/characters/hero.png",
+                avatarStorageUrl("/characters/hero.png"),
+            )
+        }
+    }
+
+    @Test
+    fun fallbackAvatarCatalogProvidesUniqueSelectableColors() {
+        assertEquals(PROFILE_COLORS.size, DefaultFallbackAvatarCatalog.size)
+        assertEquals(
+            DefaultFallbackAvatarCatalog.size,
+            DefaultFallbackAvatarCatalog.map { it.id }.distinct().size,
+        )
+        DefaultFallbackAvatarCatalog.forEach { item ->
+            assertEquals(true, item.isActive)
+            assertEquals(false, item.bgColor.isNullOrBlank())
+        }
+    }
 }

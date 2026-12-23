@@ -86,9 +86,9 @@ private fun parseEnabledStateLine(line: String): Pair<String, Boolean>? {
 
 private val addonHttpClient = HttpClient(Darwin) {
     install(HttpTimeout) {
-        requestTimeoutMillis = 60_000
-        connectTimeoutMillis = 60_000
-        socketTimeoutMillis = 60_000
+        requestTimeoutMillis = 25_000
+        connectTimeoutMillis = 10_000
+        socketTimeoutMillis = 20_000
     }
     expectSuccess = false
     defaultRequest {
@@ -106,10 +106,10 @@ actual suspend fun httpGetText(url: String): String =
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                error(getString(Res.string.network_request_failed_http, response.status.value))
             }
             if (payload.isBlank()) {
-                throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
+                throw IllegalStateException(getString(Res.string.network_empty_response_body))
             }
             payload
         }
@@ -124,10 +124,10 @@ actual suspend fun httpPostJson(url: String, body: String): String =
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                error(getString(Res.string.network_request_failed_http, response.status.value))
             }
             if (payload.isBlank()) {
-                throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
+                throw IllegalStateException(getString(Res.string.network_empty_response_body))
             }
             payload
         }
@@ -146,10 +146,10 @@ actual suspend fun httpGetTextWithHeaders(
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                error(getString(Res.string.network_request_failed_http, response.status.value))
             }
             if (payload.isBlank()) {
-                throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
+                throw IllegalStateException(getString(Res.string.network_empty_response_body))
             }
             payload
         }
@@ -171,10 +171,10 @@ actual suspend fun httpPostJsonWithHeaders(
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                error(getString(Res.string.network_request_failed_http, response.status.value))
             }
             if (payload.isBlank()) {
-                throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
+                throw IllegalStateException(getString(Res.string.network_empty_response_body))
             }
             payload
         }

@@ -1,0 +1,37 @@
+# Copy this file to `local.properties` (gitignored) and fill in your real values.
+# Never commit `local.properties`, keystores, passwords, or API tokens.
+#
+# In GitHub Actions release builds, encode `local.properties` into the
+# `NUVIO_LOCAL_PROPERTIES_BASE64` secret and your release keystore into
+# `NUVIO_RELEASE_KEYSTORE_BASE64`.
+
+# --- Required for Nuvio Account Login, Profiles & Avatar Catalog (Supabase) ---
+NUVIO_SUPABASE_URL=
+NUVIO_SUPABASE_ANON_KEY=
+# Optional fallback backend URL
+NUVIO_SUPABASE_FALLBACK_URL=
+
+# --- Optional: Android Release Signing ---
+NUVIO_RELEASE_STORE_FILE=
+NUVIO_RELEASE_STORE_PASSWORD=
+NUVIO_RELEASE_KEY_ALIAS=
+NUVIO_RELEASE_KEY_PASSWORD=
+
+# --- Optional: Tracker & Metadata APIs ---
+TRAKT_CLIENT_ID=
+TRAKT_CLIENT_SECRET=
+TRAKT_REDIRECT_URI=nuvio://auth/trakt
+
+SIMKL_CLIENT_ID=
+SIMKL_REDIRECT_URI=nuvio://auth/simkl
+SIMKL_APP_NAME=nuvio
+
+MDBLIST_CLIENT_ID=
+OMDB_API_KEY=
+IMDB_RATINGS_API_BASE_URL=
+IMDB_TAPFRAME_API_BASE_URL=
+INTRODB_API_URL=
+PREMIUMIZE_CLIENT_ID=
+
+# --- Optional: Community ---
+CONTRIBUTIONS_URL=

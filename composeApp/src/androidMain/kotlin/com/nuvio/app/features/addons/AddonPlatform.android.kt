@@ -106,18 +106,30 @@ internal object AddonHttpClientProvider {
     private const val cacheSizeBytes = 50L * 1024L * 1024L
     @Volatile
     private var client = buildAddonHttpClient()
+    @Volatile
+    private var noRedirectClient: OkHttpClient = client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     fun initialize(context: Context) {
         if (client.cache != null) return
-        client = buildAddonHttpClient(
+        val updated = buildAddonHttpClient(
             cache = Cache(
                 directory = File(context.cacheDir, "addon_http"),
                 maxSize = cacheSizeBytes,
             ),
         )
+        client = updated
+        noRedirectClient = updated.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
     }
 
     fun get(): OkHttpClient = client
+
+    fun getNoRedirect(): OkHttpClient = noRedirectClient
 }
 
 private val addonDispatcher = Dispatcher().apply {
@@ -363,10 +375,7 @@ actual suspend fun httpRequestRaw(
         val client = if (followRedirects) {
             AddonHttpClientProvider.get()
         } else {
-            AddonHttpClientProvider.get().newBuilder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
+            AddonHttpClientProvider.getNoRedirect()
         }
 
         val call = client.newCall(request)

@@ -54,6 +54,7 @@ internal actual object MemberAssetStorage {
     actual fun clearAccess() {
         preferences?.edit()?.remove(accessPayloadKey)?.apply()
         legacyBrandingFile?.delete()
+        avatarDirectory?.deleteRecursively()
     }
 
     private fun backgroundFile(cacheKey: String): File? {

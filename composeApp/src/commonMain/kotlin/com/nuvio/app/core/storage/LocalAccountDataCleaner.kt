@@ -101,6 +101,7 @@ internal object LocalAccountDataCleaner {
         }
 
         ProfileRepository.clearInMemory()
+        com.nuvio.app.features.profiles.AvatarRepository.clearLocalState()
         MemberAccessRepository.clearLocalState()
         AddonRepository.clearLocalState()
         ServerRepository.clearLocalState()

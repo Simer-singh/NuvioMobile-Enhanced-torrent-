@@ -92,12 +92,18 @@ val PROFILE_COLORS = listOf(
     "#7CB342", "#039BE5", "#FFB300", "#6D4C41",
 )
 
-fun avatarStorageUrl(storagePath: String): String =
-    if (storagePath.startsWith("https://") || storagePath.startsWith("http://")) {
-        storagePath
-    } else {
-        "${com.nuvio.app.core.network.ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/public/avatars/$storagePath"
+fun avatarStorageUrl(storagePath: String): String? {
+    val trimmed = storagePath.trim()
+    if (trimmed.isEmpty()) return null
+    if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+        return trimmed
     }
+    val backendUrl = com.nuvio.app.core.network.ServerConfigurationRepository.active.value.backendUrl
+        .trim()
+        .trimEnd('/')
+    if (backendUrl.isEmpty()) return null
+    return "$backendUrl/storage/v1/object/public/avatars/${trimmed.trimStart('/')}"
+}
 
 fun avatarImageUrl(avatar: AvatarCatalogItem): String? =
     avatar.localImageUrl

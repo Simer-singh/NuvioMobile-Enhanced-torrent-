@@ -144,7 +144,10 @@ object ProfileRepository {
 
     suspend fun pullProfiles(): List<NuvioProfile>? {
         val authState = AuthRepository.state.value
-        if (authState.isAnonymous) {
+        if (authState.isAnonymous || !SupabaseProvider.isConfigured()) {
+            if (!authState.isAnonymous && !SupabaseProvider.isConfigured()) {
+                log.w { "Skipping profile pull: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY" }
+            }
             if (!_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
             }
@@ -245,6 +248,10 @@ object ProfileRepository {
             applyPayloadsLocally(profiles)
             return true
         }
+        if (!SupabaseProvider.isConfigured()) {
+            log.w { "Cannot push profiles: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY" }
+            return false
+        }
         try {
             val params = buildJsonObject {
                 put("p_client_max_profiles", MAX_PROFILES)
@@ -321,14 +328,20 @@ object ProfileRepository {
         profileBackgroundId: String? = null,
         profileBackgroundUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
-    ) {
-        val allPayloads = _state.value.profiles.map { profile ->
+    ): Boolean {
+        val currentProfiles = _state.value.profiles
+        if (currentProfiles.none { it.profileIndex == profileIndex }) {
+            log.w { "Cannot update profile $profileIndex: profile not found in loaded state" }
+            return false
+        }
+        val allPayloads = currentProfiles.map { profile ->
             if (profile.profileIndex == profileIndex) {
                 ProfilePushPayload(
                     profileIndex = profileIndex,
                     name = name,
                     avatarColorHex = avatarColorHex,
                     usesPrimaryAddons = usesPrimaryAddons,
+                    usesPrimaryPlugins = profile.usesPrimaryPlugins,
                     avatarId = avatarId,
                     avatarUrl = avatarUrl,
                     profileBackgroundId = profileBackgroundId,
@@ -349,7 +362,7 @@ object ProfileRepository {
             }
         }
 
-        pushProfiles(allPayloads)
+        return pushProfiles(allPayloads)
     }
 
     suspend fun deleteProfile(profileIndex: Int) {

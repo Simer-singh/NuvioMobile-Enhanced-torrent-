@@ -7,6 +7,9 @@ import io.ktor.client.plugins.HttpTimeout
 
 internal actual fun createUsenetHttpClient(socketTimeoutMillis: Long, requestTimeoutMillis: Long): HttpClient =
     HttpClient(OkHttp) {
+        engine {
+            preconfigured = com.nuvio.app.core.network.SharedOkHttpClient.base
+        }
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000

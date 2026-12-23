@@ -62,6 +62,7 @@ object MetaDetailsRepository {
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
+    private var activeLoadJob: kotlinx.coroutines.Job? = null
     private val cachedMetaByRequestKey = MetaCacheLru<CachedMetaEntry>(
         maxEntries = MAX_CACHED_META_ENTRIES,
         maxWeight = MAX_CACHED_META_VIDEOS,
@@ -72,6 +73,9 @@ object MetaDetailsRepository {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
         val requestKey = "$type:$id"
+        activeLoadJob?.cancel()
+        activeLoadJob = null
+        activeRequestKey = requestKey
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(requestKey, ref)
             return
@@ -159,7 +163,7 @@ object MetaDetailsRepository {
             _uiState.value = MetaDetailsUiState(isLoading = true)
         }
 
-        scope.launch {
+        activeLoadJob = scope.launch {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
@@ -182,6 +186,7 @@ object MetaDetailsRepository {
 
                 log.w { "No addon provides meta for type=$type id=$id" }
                 InAppLogger.warn("Metadata/MetaDetailsRepository", "No addon provides meta type=$type id=$id lookup=$metaLookupId")
+                if (activeRequestKey != requestKey) return@launch
                 _uiState.value = MetaDetailsUiState(
                     errorMessage = getString(Res.string.details_no_addon_meta),
                 )
@@ -220,6 +225,7 @@ object MetaDetailsRepository {
             if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Failed to load meta from all providers")) return@launch
 
             InAppLogger.error("Metadata/MetaDetailsRepository", "Failed to load meta from all providers type=$type id=$id lookup=$metaLookupId")
+            if (activeRequestKey != requestKey) return@launch
             _uiState.value = MetaDetailsUiState(
                 errorMessage = getString(Res.string.details_load_failed_all_addons),
             )
@@ -644,11 +650,12 @@ object MetaDetailsRepository {
         OfflineMetadataRepository.onMetaLoaded(meta)
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
+            if (activeRequestKey != requestKey) return
             _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
-            activeRequestKey = requestKey
             return
         }
 
+        if (activeRequestKey != requestKey) return
         _uiState.value = MetaDetailsUiState(
             isLoading = true,
             meta = meta,
@@ -667,8 +674,8 @@ object MetaDetailsRepository {
             metaScreenMeta = enrichedMeta,
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
         )
+        if (activeRequestKey != requestKey) return
         _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
-        activeRequestKey = requestKey
     }
 
     private suspend fun enrichForMetaScreen(
@@ -678,7 +685,14 @@ object MetaDetailsRepository {
         fallbackItemType: String,
         settings: com.nuvio.app.features.mdblist.MdbListSettings,
         settingsFingerprint: String,
-    ): MetaDetails {
+    ): MetaDetails = coroutineScope {
+        val moreLikeThisDeferred = async {
+            applyMoreLikeThisSource(
+                meta = meta,
+                fallbackItemId = fallbackItemId,
+                fallbackItemType = fallbackItemType,
+            )
+        }
         val mdbListEnrichedMeta = withTimeoutOrNull(MDBLIST_ENRICH_TIMEOUT_MS) {
             MdbListMetadataService.enrichMeta(
                 meta = meta,
@@ -691,11 +705,16 @@ object MetaDetailsRepository {
             fallbackItemId = fallbackItemId,
             settings = TmdbSettingsRepository.snapshot(),
         )
-        val enrichedMeta = applyMoreLikeThisSource(
-            meta = imdbRatedMeta,
-            fallbackItemId = fallbackItemId,
-            fallbackItemType = fallbackItemType,
-        )
+        val relatedMeta = moreLikeThisDeferred.await()
+        val enrichedMeta = if (relatedMeta !== meta) {
+            imdbRatedMeta.copy(
+                moreLikeThis = relatedMeta.moreLikeThis,
+                moreLikeThisSource = relatedMeta.moreLikeThisSource,
+                moreLikeThisHasMore = relatedMeta.moreLikeThisHasMore,
+            )
+        } else {
+            imdbRatedMeta
+        }
 
         cachedMetaByRequestKey[requestKey] = cachedMetaByRequestKey[requestKey]
             ?.copy(
@@ -708,7 +727,7 @@ object MetaDetailsRepository {
                 metaScreenSettingsFingerprint = settingsFingerprint,
             )
 
-        return enrichedMeta
+        enrichedMeta
     }
 
     private suspend fun applyMoreLikeThisSource(

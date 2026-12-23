@@ -332,6 +332,13 @@ jobs:
           if [[ -n "${CONTRIBUTIONS_URL}" ]]; then
             printf 'CONTRIBUTIONS_URL=%s\n' "${CONTRIBUTIONS_URL}" >> local.properties
           fi
+          for key in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
+            value="$(grep -E "^[[:space:]]*${key}=" local.properties | tail -n 1 | cut -d '=' -f 2- || true)"
+            if [[ -z "${value}" ]]; then
+              echo "::error::Missing required property ${key} in decoded local.properties"
+              exit 1
+            fi
+          done
 
       - name: Constrain Gradle memory for the hosted runner
         run: |

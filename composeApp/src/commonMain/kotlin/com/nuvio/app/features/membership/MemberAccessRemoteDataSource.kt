@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 
 internal object MemberAccessRemoteDataSource {
     suspend fun getMemberAccess(): MemberAccess {
+        if (!SupabaseProvider.isConfigured()) return MemberAccess.None
         val remote = SupabaseProvider.client.postgrest
             .rpc("get_my_member_access")
             .decodeList<MemberAccessResponse>()

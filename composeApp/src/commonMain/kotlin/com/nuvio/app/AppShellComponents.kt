@@ -618,7 +618,8 @@ internal fun AppLoadingProfileAvatar(
     val avatarItem = remember(profile.avatarId, avatars) {
         profile.avatarId?.let { id -> avatars.find { it.id == id } }
     }
-    val avatarImageUrl = remember(profile.avatarUrl, avatarItem) {
+    val backendUrl = com.nuvio.app.core.network.ServerConfigurationRepository.active.value.backendUrl
+    val avatarImageUrl = remember(profile.avatarUrl, avatarItem, backendUrl) {
         profileAvatarImageUrl(profile, avatarItem)
     }
     val backgroundColor = avatarItem?.bgColor?.let(::parseHexColor) ?: avatarColor
