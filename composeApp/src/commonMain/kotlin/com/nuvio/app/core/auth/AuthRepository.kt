@@ -157,10 +157,17 @@ object AuthRepository {
         )
     }
 
+    private fun unconfiguredAuthMessage(): String =
+        if (com.nuvio.app.core.build.AppFeaturePolicy.customServerConnectionsEnabled) {
+            "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY). Set them in local.properties or connect a custom server from the top-left menu (⋮)."
+        } else {
+            "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+        }
+
     suspend fun signUpWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
         if (!SupabaseProvider.isConfigured()) {
-            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            val message = unconfiguredAuthMessage()
             _error.value = message
             return Result.failure(IllegalStateException(message))
         }
@@ -189,7 +196,7 @@ object AuthRepository {
     suspend fun signInWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
         if (!SupabaseProvider.isConfigured()) {
-            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            val message = unconfiguredAuthMessage()
             _error.value = message
             return Result.failure(IllegalStateException(message))
         }
@@ -332,7 +339,7 @@ object AuthRepository {
     suspend fun deleteAccount(): Result<Unit> = try {
         _error.value = null
         if (!SupabaseProvider.isConfigured()) {
-            val message = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
+            val message = unconfiguredAuthMessage()
             _error.value = message
             return Result.failure(IllegalStateException(message))
         }

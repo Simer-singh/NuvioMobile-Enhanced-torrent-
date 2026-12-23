@@ -57,19 +57,6 @@ internal fun availableAvatarCatalog(
     hasMemberAccess: Boolean,
 ): List<AvatarCatalogItem> = standardCatalog + if (hasMemberAccess) memberCatalog else emptyList()
 
-internal val DefaultFallbackAvatarCatalog: List<AvatarCatalogItem> =
-    PROFILE_COLORS.mapIndexed { index, colorHex ->
-        AvatarCatalogItem(
-            id = "local_color_${index + 1}",
-            displayName = "Color ${index + 1}",
-            storagePath = "",
-            category = "color",
-            sortOrder = index,
-            isActive = true,
-            bgColor = colorHex,
-        )
-    }
-
 object AvatarRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("AvatarRepository")

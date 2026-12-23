@@ -131,8 +131,11 @@ import com.nuvio.app.features.library.warmLibraryReleaseSchedule
 import com.nuvio.app.features.profiles.AvatarCatalogItem
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileAvatarGraphic
 import com.nuvio.app.features.profiles.ProfileBackgroundBackdrop
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.avatarForegroundTint
+import com.nuvio.app.features.profiles.fallbackAvatarIcon
 import com.nuvio.app.features.profiles.parseHexColor
 import com.nuvio.app.features.profiles.profileAvatarImageUrl
 import com.nuvio.app.features.watched.WatchedClock
@@ -559,6 +562,7 @@ private fun ProfileInsightsHeroBounded(
         ) {
             ProfileHeroAvatar(
                 profileName = profileName,
+                avatarId = profile?.avatarId,
                 avatarImageUrl = avatarImageUrl,
                 avatarColor = accent,
                 avatarBackgroundColor = avatarItem?.bgColor?.let(::parseHexColor) ?: accent,
@@ -693,6 +697,7 @@ private fun ProfileInsightsHeroCinematic(
             ) {
                 ProfileHeroAvatar(
                     profileName = profileName,
+                    avatarId = profile?.avatarId,
                     avatarImageUrl = avatarImageUrl,
                     avatarColor = accent,
                     avatarBackgroundColor = avatarItem?.bgColor?.let(::parseHexColor) ?: accent,
@@ -776,44 +781,40 @@ private fun ProfileInsightsHeroCinematic(
 @Composable
 private fun ProfileHeroAvatar(
     profileName: String,
+    avatarId: String?,
     avatarImageUrl: String?,
     avatarColor: Color,
     avatarBackgroundColor: Color,
     isTablet: Boolean,
 ) {
     val size = if (isTablet) 92.dp else 78.dp
+    val hasBuiltInAvatar = fallbackAvatarIcon(avatarId) != null
+    val resolvedBackground = if (avatarImageUrl.isNullOrBlank() && !hasBuiltInAvatar) {
+        avatarColor.copy(alpha = 0.18f)
+    } else {
+        avatarBackgroundColor
+    }
+    val useSolidForeground = !avatarImageUrl.isNullOrBlank() || hasBuiltInAvatar
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                if (avatarImageUrl.isNullOrBlank()) {
-                    avatarColor.copy(alpha = 0.18f)
-                } else {
-                    avatarBackgroundColor
-                },
-            )
+            .background(resolvedBackground)
             .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (!avatarImageUrl.isNullOrBlank()) {
-            NuvioAsyncImage(
-                imageUrl = avatarImageUrl,
-                contentDescription = profileName,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop,
-                animateIfPossible = true,
-            )
-        } else {
-            Text(
-                text = profileName.take(1).uppercase(),
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        ProfileAvatarGraphic(
+            imageUrl = avatarImageUrl,
+            contentDescription = profileName,
+            avatarId = avatarId,
+            fallbackName = profileName,
+            backgroundColor = resolvedBackground,
+            iconSize = if (isTablet) 44.dp else 36.dp,
+            iconTint = if (useSolidForeground) avatarForegroundTint(avatarBackgroundColor) else Color.White,
+            initialTint = if (useSolidForeground) avatarForegroundTint(avatarBackgroundColor) else Color.White,
+            imageModifier = Modifier.fillMaxSize().clip(CircleShape),
+            animateIfPossible = true,
+        )
     }
 }
 

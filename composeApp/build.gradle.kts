@@ -54,6 +54,19 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
         val props = Properties()
         localPropertiesFile.asFile.orNull?.takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
 
+        val resolvedSupabaseUrl = supabaseUrl.get().trim()
+        val resolvedSupabaseAnonKey = supabaseAnonKey.get().trim()
+        val resolvedSupabaseFallbackUrl = supabaseFallbackUrl.get().trim()
+        if (resolvedSupabaseUrl.isEmpty() || resolvedSupabaseAnonKey.isEmpty()) {
+            logger.warn(
+                "NUVIO_SUPABASE_URL or NUVIO_SUPABASE_ANON_KEY is missing; " +
+                    "account login will be unavailable in this build. " +
+                    "Set them in local.properties, environment variables, or -P Gradle properties."
+            )
+        }
+        fun escapeKotlin(value: String): String =
+            value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
+
         val outDir = outputDir.get().asFile
         outDir.resolve("com/nuvio/app/core/network").apply {
             mkdirs()
@@ -62,9 +75,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.core.network
                 |
                 |object SupabaseConfig {
-                |    const val URL = "${supabaseUrl.get()}"
-                |    const val ANON_KEY = "${supabaseAnonKey.get()}"
-                |    const val FALLBACK_URL = "${supabaseFallbackUrl.get()}"
+                |    const val URL = "${escapeKotlin(resolvedSupabaseUrl)}"
+                |    const val ANON_KEY = "${escapeKotlin(resolvedSupabaseAnonKey)}"
+                |    const val FALLBACK_URL = "${escapeKotlin(resolvedSupabaseFallbackUrl)}"
                 |}
                 """.trimMargin()
             )
@@ -318,6 +331,7 @@ val runtimeLocalProperties = Properties().apply {
 
 fun runtimeConfigValue(key: String, fallback: String = ""): String =
     runtimeLocalProperties.getProperty(key)?.trim()?.takeIf { it.isNotBlank() }
+        ?: providers.gradleProperty(key).orNull?.trim()?.takeIf { it.isNotBlank() }
         ?: providers.environmentVariable(key).orNull?.trim()?.takeIf { it.isNotBlank() }
         ?: fallback
 

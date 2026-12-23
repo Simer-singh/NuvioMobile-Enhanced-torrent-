@@ -508,46 +508,46 @@ private fun ProfileAvatarCard(
                 )
             }
 
+            val cardBackground = if (avatarItem != null) {
+                avatarItem.bgColor?.let { parseHexColor(it) } ?: avatarColor
+            } else {
+                avatarColor.copy(alpha = 0.15f)
+            }
+            val hasBuiltInAvatar = fallbackAvatarIcon(profile.avatarId) != null
             Box(
                 modifier = Modifier
                     .size(100.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (avatarItem != null) {
-                            avatarItem.bgColor?.let { parseHexColor(it) } ?: avatarColor
-                        } else {
-                            avatarColor.copy(alpha = 0.15f)
-                        },
-                    )
+                    .background(cardBackground)
                     .then(
-                        if (avatarImageUrl == null) Modifier.border(2.dp, avatarColor.copy(alpha = 0.4f), CircleShape)
-                        else Modifier,
+                        if (avatarImageUrl == null && !hasBuiltInAvatar) {
+                            Modifier.border(2.dp, avatarColor.copy(alpha = 0.4f), CircleShape)
+                        } else {
+                            Modifier
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (avatarImageUrl != null) {
-                    NuvioAsyncImage(
-                        imageUrl = avatarImageUrl,
-                        contentDescription = avatarItem?.displayName ?: profile.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        animateIfPossible = true,
-                    )
-                } else if (profile.name.isNotBlank()) {
-                    Text(
-                        text = profile.name.take(1).uppercase(),
-                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp),
-                        color = avatarColor,
-                        fontWeight = FontWeight.Bold,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = avatarColor,
-                        modifier = Modifier.size(46.dp),
-                    )
-                }
+                ProfileAvatarGraphic(
+                    imageUrl = avatarImageUrl,
+                    contentDescription = avatarItem?.displayName ?: profile.name,
+                    avatarId = profile.avatarId,
+                    fallbackName = profile.name,
+                    backgroundColor = cardBackground,
+                    iconSize = 48.dp,
+                    initialFontSize = 38.sp,
+                    iconTint = if (avatarItem != null || avatarImageUrl != null) {
+                        avatarForegroundTint(cardBackground)
+                    } else {
+                        avatarColor
+                    },
+                    initialTint = if (avatarItem != null || avatarImageUrl != null) {
+                        avatarForegroundTint(cardBackground)
+                    } else {
+                        avatarColor
+                    },
+                    animateIfPossible = true,
+                )
             }
 
             if (isEditMode) {

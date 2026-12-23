@@ -349,7 +349,7 @@ fun ProfileEditScreen(
                         text = selectedAvatarItem?.displayName
                             ?: when {
                                 avatarsLoading && avatars.isEmpty() -> stringResource(Res.string.profile_loading_avatars)
-                                avatarsLoadFailed -> "Using local color avatars (server avatar catalog unavailable)."
+                                avatarsLoadFailed -> "Using built-in icon avatars (server avatar catalog unavailable)."
                                 avatars.isEmpty() -> "No avatars available yet."
                                 else -> stringResource(Res.string.profile_select_avatar)
                             },
@@ -688,20 +688,26 @@ private fun ProfileIdentityCard(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val previewImageUrl = customAvatarUrl ?: selectedAvatar?.let(::avatarImageUrl)
+                val previewContentDescription = when {
+                    customAvatarUrl != null -> name
+                    selectedAvatar != null -> selectedAvatar.displayName
+                    else -> name
+                }
+                val previewBackground = if (selectedAvatar != null || customAvatarUrl != null) {
+                    accentColor
+                } else {
+                    accentColor.copy(alpha = 0.18f)
+                }
+                val useSolidTint = selectedAvatar != null || customAvatarUrl != null
                 Box(
                     modifier = Modifier
                         .size(88.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (selectedAvatar != null || customAvatarUrl != null) {
-                                accentColor
-                            } else {
-                                accentColor.copy(alpha = 0.18f)
-                            },
-                        )
+                        .background(previewBackground)
                         .border(
                             width = 2.dp,
-                            color = if (selectedAvatar == null && customAvatarUrl == null) {
+                            color = if (!useSolidTint) {
                                 accentColor.copy(alpha = 0.35f)
                             } else {
                                 Color.Transparent
@@ -710,40 +716,17 @@ private fun ProfileIdentityCard(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (customAvatarUrl != null) {
-                        NuvioAsyncImage(
-                            imageUrl = customAvatarUrl,
-                            contentDescription = name,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            animateIfPossible = true,
-                        )
-                    } else if (selectedAvatar != null) {
-                        val selectedAvatarImageUrl = avatarImageUrl(selectedAvatar)
-                        if (selectedAvatarImageUrl != null) {
-                            NuvioAsyncImage(
-                                imageUrl = selectedAvatarImageUrl,
-                                contentDescription = selectedAvatar.displayName,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                animateIfPossible = true,
-                            )
-                        }
-                    } else if (name.isNotBlank()) {
-                        Text(
-                            text = name.take(1).uppercase(),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = accentColor,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
+                    ProfileAvatarGraphic(
+                        imageUrl = previewImageUrl,
+                        contentDescription = previewContentDescription,
+                        avatarId = if (customAvatarUrl == null) selectedAvatar?.id else null,
+                        fallbackName = name.ifBlank { selectedAvatar?.displayName.orEmpty() },
+                        backgroundColor = previewBackground,
+                        iconSize = 42.dp,
+                        iconTint = if (useSolidTint) avatarForegroundTint(accentColor) else accentColor,
+                        initialTint = if (useSolidTint) avatarForegroundTint(accentColor) else accentColor,
+                        animateIfPossible = true,
+                    )
                 }
 
                 Column(

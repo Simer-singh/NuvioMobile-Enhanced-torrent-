@@ -730,17 +730,17 @@ private fun PopupProfileBubble(
             modifier = Modifier.size(52.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val hasBuiltInAvatar = fallbackAvatarIcon(profile.avatarId) != null
+            val switcherBackground = if (avatarImageUrl != null || hasBuiltInAvatar) {
+                avatarItem?.bgColor?.let { parseHexColor(it) } ?: avatarColor
+            } else {
+                avatarColor.copy(alpha = 0.15f)
+            }
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(tokens.shapes.avatar)
-                    .background(
-                        if (avatarImageUrl != null) {
-                            avatarItem?.bgColor?.let { parseHexColor(it) } ?: avatarColor
-                        } else {
-                            avatarColor.copy(alpha = 0.15f)
-                        },
-                    )
+                    .background(switcherBackground)
                     .then(
                         when {
                             isSelected -> Modifier.border(
@@ -753,7 +753,7 @@ private fun PopupProfileBubble(
                                 avatarColor.copy(alpha = 0.6f),
                                 tokens.shapes.avatar,
                             )
-                            avatarImageUrl == null -> Modifier.border(
+                            avatarImageUrl == null && !hasBuiltInAvatar -> Modifier.border(
                                 tokens.borders.thin + NuvioTokens.Space.hairline,
                                 avatarColor.copy(alpha = 0.3f),
                                 tokens.shapes.avatar,
@@ -763,29 +763,26 @@ private fun PopupProfileBubble(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (avatarImageUrl != null) {
-                    NuvioAsyncImage(
-                        imageUrl = avatarImageUrl,
-                        contentDescription = profile.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        animateIfPossible = true,
-                    )
-                } else if (profile.name.isNotBlank()) {
-                    Text(
-                        text = profile.name.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = NuvioTokens.Type.titleSm),
-                        color = avatarColor,
-                        fontWeight = FontWeight.Bold,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = avatarColor,
-                        modifier = Modifier.size(tokens.icons.lg),
-                    )
-                }
+                ProfileAvatarGraphic(
+                    imageUrl = avatarImageUrl,
+                    contentDescription = profile.name,
+                    avatarId = profile.avatarId,
+                    fallbackName = profile.name,
+                    backgroundColor = switcherBackground,
+                    iconSize = tokens.icons.lg,
+                    initialFontSize = NuvioTokens.Type.titleSm,
+                    iconTint = if (avatarImageUrl != null || hasBuiltInAvatar) {
+                        avatarForegroundTint(switcherBackground)
+                    } else {
+                        avatarColor
+                    },
+                    initialTint = if (avatarImageUrl != null || hasBuiltInAvatar) {
+                        avatarForegroundTint(switcherBackground)
+                    } else {
+                        avatarColor
+                    },
+                    animateIfPossible = true,
+                )
             }
 
             // Lock badge for PIN-protected profiles
@@ -871,42 +868,41 @@ fun ActiveProfileMiniAvatar(
         avatarColor.copy(alpha = 0.5f)
     }
 
+    val hasBuiltInAvatar = fallbackAvatarIcon(profile.avatarId) != null
+    val miniBackground = if (avatarImageUrl != null || hasBuiltInAvatar) {
+        avatarItem?.bgColor?.let { parseHexColor(it) } ?: avatarColor
+    } else {
+        avatarColor.copy(alpha = 0.15f)
+    }
+
     Box(
         modifier = Modifier
             .size(size.dp)
             .clip(tokens.shapes.avatar)
-            .background(
-                if (avatarImageUrl != null) {
-                    avatarItem?.bgColor?.let { parseHexColor(it) } ?: avatarColor
-                } else {
-                    avatarColor.copy(alpha = 0.15f)
-                },
-            )
+            .background(miniBackground)
             .border(tokens.borders.thin + NuvioTokens.Space.hairline, borderColor, tokens.shapes.avatar),
         contentAlignment = Alignment.Center,
     ) {
-        if (avatarImageUrl != null) {
-            NuvioAsyncImage(
-                imageUrl = avatarImageUrl,
-                contentDescription = profile.name,
-                modifier = Modifier.size(size.dp).clip(tokens.shapes.avatar),
-                contentScale = ContentScale.Crop,
-                animateIfPossible = true,
-            )
-        } else if (profile.name.isNotBlank()) {
-            Text(
-                text = profile.name.take(1).uppercase(),
-                fontSize = (size * 0.45f).sp,
-                color = avatarColor,
-                fontWeight = FontWeight.Bold,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Person,
-                contentDescription = null,
-                tint = avatarColor,
-                modifier = Modifier.size((size * 0.6f).dp),
-            )
-        }
+        ProfileAvatarGraphic(
+            imageUrl = avatarImageUrl,
+            contentDescription = profile.name,
+            avatarId = profile.avatarId,
+            fallbackName = profile.name,
+            backgroundColor = miniBackground,
+            iconSize = (size * 0.6f).dp,
+            initialFontSize = (size * 0.45f).sp,
+            iconTint = if (avatarImageUrl != null || hasBuiltInAvatar) {
+                avatarForegroundTint(miniBackground)
+            } else {
+                avatarColor
+            },
+            initialTint = if (avatarImageUrl != null || hasBuiltInAvatar) {
+                avatarForegroundTint(miniBackground)
+            } else {
+                avatarColor
+            },
+            imageModifier = Modifier.size(size.dp).clip(tokens.shapes.avatar),
+            animateIfPossible = true,
+        )
     }
 }

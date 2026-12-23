@@ -79,8 +79,11 @@ import com.nuvio.app.features.livetv.LiveTvScreen
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileAvatarGraphic
 import com.nuvio.app.features.profiles.ProfileBackgroundBackdrop
 import com.nuvio.app.features.profiles.ProfileSwitcherTab
+import com.nuvio.app.features.profiles.avatarForegroundTint
+import com.nuvio.app.features.profiles.fallbackAvatarIcon
 import com.nuvio.app.features.profiles.parseHexColor
 import com.nuvio.app.features.profiles.profileAvatarImageUrl
 import com.nuvio.app.features.search.SearchScreen
@@ -624,35 +627,27 @@ internal fun AppLoadingProfileAvatar(
     }
     val backgroundColor = avatarItem?.bgColor?.let(::parseHexColor) ?: avatarColor
 
+    val hasBuiltInAvatar = fallbackAvatarIcon(profile.avatarId) != null
+    val solidBg = avatarImageUrl != null || hasBuiltInAvatar
+    val resolvedBackground = if (solidBg) backgroundColor else backgroundColor.copy(alpha = 0.18f)
+
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (avatarImageUrl != null) backgroundColor else backgroundColor.copy(alpha = 0.18f)),
+            .background(resolvedBackground),
         contentAlignment = Alignment.Center,
     ) {
-        when {
-            avatarImageUrl != null -> NuvioAsyncImage(
-                imageUrl = avatarImageUrl,
-                contentDescription = avatarItem?.displayName ?: profile.name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                // Keep an animated avatar (GIF) playing through the loading transition instead of
-                // freezing on its first frame.
-                animateIfPossible = true,
-            )
-            profile.name.isNotBlank() -> Text(
-                text = profile.name.take(1).uppercase(),
-                style = MaterialTheme.typography.headlineLarge,
-                color = avatarColor,
-                fontWeight = FontWeight.Bold,
-            )
-            else -> Icon(
-                imageVector = Icons.Filled.Person,
-                contentDescription = null,
-                tint = avatarColor,
-                modifier = Modifier.size(40.dp),
-            )
-        }
+        ProfileAvatarGraphic(
+            imageUrl = avatarImageUrl,
+            contentDescription = avatarItem?.displayName ?: profile.name,
+            avatarId = profile.avatarId,
+            fallbackName = profile.name,
+            backgroundColor = resolvedBackground,
+            iconSize = 40.dp,
+            iconTint = if (solidBg) avatarForegroundTint(backgroundColor) else avatarColor,
+            initialTint = if (solidBg) avatarForegroundTint(backgroundColor) else avatarColor,
+            animateIfPossible = true,
+        )
     }
 }
 

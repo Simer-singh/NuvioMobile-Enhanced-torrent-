@@ -55,15 +55,21 @@ class AvatarAccessTest {
     }
 
     @Test
-    fun fallbackAvatarCatalogProvidesUniqueSelectableColors() {
+    fun fallbackAvatarCatalogProvidesUniqueSelectableIconsAndColors() {
         assertEquals(PROFILE_COLORS.size, DefaultFallbackAvatarCatalog.size)
         assertEquals(
             DefaultFallbackAvatarCatalog.size,
             DefaultFallbackAvatarCatalog.map { it.id }.distinct().size,
         )
+        assertEquals(
+            DefaultFallbackAvatarCatalog.size,
+            DefaultFallbackAvatarCatalog.map { it.displayName }.distinct().size,
+        )
         DefaultFallbackAvatarCatalog.forEach { item ->
             assertEquals(true, item.isActive)
             assertEquals(false, item.bgColor.isNullOrBlank())
+            assertEquals(false, item.displayName.startsWith("Color "))
+            assertEquals(true, fallbackAvatarIcon(item.id) != null)
         }
     }
 }

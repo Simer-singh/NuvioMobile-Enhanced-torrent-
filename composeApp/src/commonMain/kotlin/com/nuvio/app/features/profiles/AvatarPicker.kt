@@ -74,13 +74,11 @@ private fun AvatarChoiceItem(
 ) {
     val label = avatar.displayName.ifBlank { avatar.id }
     val imageUrl = avatarImageUrl(avatar)
+    val bgColor = avatar.bgColor?.let(::parseHexColor) ?: MaterialTheme.colorScheme.surfaceVariant
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(
-                avatar.bgColor?.let(::parseHexColor)
-                    ?: MaterialTheme.colorScheme.surfaceVariant,
-            )
+            .background(bgColor)
             .border(
                 width = if (isSelected) 3.dp else 1.dp,
                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
@@ -90,30 +88,15 @@ private fun AvatarChoiceItem(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (imageUrl != null) {
-            NuvioAsyncImage(
-                imageUrl = imageUrl,
-                contentDescription = "",
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                contentScale = ContentScale.Crop,
-                animateIfPossible = true,
-            )
-        } else {
-            val initial = avatar.displayName.trim().firstOrNull()?.uppercaseChar()?.toString()
-            if (initial != null) {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.9f),
-                )
-            }
-        }
+        ProfileAvatarGraphic(
+            imageUrl = imageUrl,
+            contentDescription = "",
+            avatarId = avatar.id,
+            fallbackName = avatar.displayName,
+            backgroundColor = bgColor,
+            iconSize = 28.dp,
+            imageModifier = Modifier.fillMaxSize().clip(CircleShape),
+            animateIfPossible = true,
+        )
     }
 }
