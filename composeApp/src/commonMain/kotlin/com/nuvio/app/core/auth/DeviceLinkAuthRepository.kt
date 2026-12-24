@@ -64,15 +64,16 @@ object DeviceLinkAuthRepository {
     fun start() {
         if (_state.value is DeviceLinkAuthState.Starting || _state.value is DeviceLinkAuthState.Waiting) return
 
-        if (!SupabaseProvider.isConfigured()) {
-            log.w { "Device link sign-in unavailable: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY" }
-            _state.value = DeviceLinkAuthState.Failed(DeviceLinkAuthFailure.Start)
-            return
-        }
-
         activeJob?.cancel()
         activeJob = scope.launch {
             _state.value = DeviceLinkAuthState.Starting
+            if (!SupabaseProvider.isConfigured() &&
+                !com.nuvio.app.core.network.OfficialBackendBootstrap.ensureConfigured()
+            ) {
+                log.w { "Device link sign-in unavailable: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY" }
+                _state.value = DeviceLinkAuthState.Failed(DeviceLinkAuthFailure.Start)
+                return@launch
+            }
             val configuration = ServerConfigurationRepository.active.value
             val nonce = Uuid.random().toString()
             try {

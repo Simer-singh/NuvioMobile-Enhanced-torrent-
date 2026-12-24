@@ -43,6 +43,15 @@ object ServerConfigurationRepository {
         return true
     }
 
+    fun applyDiscoveredOfficial(configuration: ServerConfiguration): Boolean {
+        val current = _active.value
+        if (current.isCustom) return false
+        if (current.backendUrl.isNotBlank() && current.publishableKey.isNotBlank()) return false
+        if (configuration.backendUrl.isBlank() || configuration.publishableKey.isBlank()) return false
+        _active.value = configuration.copy(isCustom = false)
+        return true
+    }
+
     private fun loadActiveConfiguration(): ServerConfiguration {
         if (!AppFeaturePolicy.customServerConnectionsEnabled) return officialConfiguration()
         return ServerConfigurationStorage.loadCustom() ?: officialConfiguration()

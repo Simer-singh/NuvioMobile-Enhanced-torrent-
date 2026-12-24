@@ -62,12 +62,19 @@ object AuthRepository {
                 _error.value = getString(Res.string.auth_notice_signed_out)
             }
             if (!SupabaseProvider.isConfigured()) {
-                log.e { "Supabase backend URL or anon key is empty; account login is unavailable in this build" }
-                if (AuthStorage.loadAnonymousUserId() == null) {
-                    _error.value = "Account service is not configured in this build (missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY)."
-                    _state.value = AuthState.Unauthenticated
+                val bootstrapped = com.nuvio.app.core.network.OfficialBackendBootstrap.ensureConfigured()
+                if (!bootstrapped) {
+                    log.e { "Supabase backend URL or anon key is empty and official discovery failed; account login is unavailable in this build" }
+                    if (AuthStorage.loadAnonymousUserId() == null) {
+                        _error.value = unconfiguredAuthMessage()
+                        _state.value = AuthState.Unauthenticated
+                    }
+                    return@launch
                 }
-                return@launch
+                _error.value = null
+                scope.launch {
+                    com.nuvio.app.features.profiles.AvatarRepository.refreshAvatars(force = true)
+                }
             }
             try {
                 SupabaseProvider.client.auth.sessionStatus.collect { status ->
@@ -166,7 +173,9 @@ object AuthRepository {
 
     suspend fun signUpWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
-        if (!SupabaseProvider.isConfigured()) {
+        if (!SupabaseProvider.isConfigured() &&
+            !com.nuvio.app.core.network.OfficialBackendBootstrap.ensureConfigured()
+        ) {
             val message = unconfiguredAuthMessage()
             _error.value = message
             return Result.failure(IllegalStateException(message))
@@ -195,7 +204,9 @@ object AuthRepository {
 
     suspend fun signInWithEmail(email: String, password: String): Result<Unit> {
         _error.value = null
-        if (!SupabaseProvider.isConfigured()) {
+        if (!SupabaseProvider.isConfigured() &&
+            !com.nuvio.app.core.network.OfficialBackendBootstrap.ensureConfigured()
+        ) {
             val message = unconfiguredAuthMessage()
             _error.value = message
             return Result.failure(IllegalStateException(message))

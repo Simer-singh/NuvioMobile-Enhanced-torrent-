@@ -99,6 +99,11 @@ internal object ServerDiscoveryPolicy {
         )
     }
 
+    internal const val officialDiscoveryUrl = "$canonicalOfficialBackend$discoveryPath"
+
+    fun parseOfficial(discoveryUrl: String, document: String): ServerConfiguration =
+        parse(discoveryUrl, document).copy(isCustom = false)
+
     fun isOfficial(candidateUrl: String): Boolean =
         matchesBackend(candidateUrl, SupabaseConfig.URL) ||
             matchesBackend(candidateUrl, canonicalOfficialBackend)
@@ -153,6 +158,14 @@ object ServerDiscoveryService {
         if (ServerDiscoveryPolicy.isOfficial(discoveryUrl)) {
             throw ServerDiscoveryException(ServerDiscoveryFailure.OfficialServer)
         }
+        fetchAndParse(discoveryUrl, official = false)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun discoverOfficial(): Result<ServerConfiguration> = runCatching {
+        fetchAndParse(ServerDiscoveryPolicy.officialDiscoveryUrl, official = true)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    private suspend fun fetchAndParse(discoveryUrl: String, official: Boolean): ServerConfiguration {
         val response = try {
             withTimeout(requestTimeoutMs) {
                 httpRequestRaw(
@@ -186,6 +199,34 @@ object ServerDiscoveryService {
         if (response.body.encodeToByteArray().size > maxDocumentBytes) {
             throw ServerDiscoveryException(ServerDiscoveryFailure.ResponseTooLarge)
         }
-        ServerDiscoveryPolicy.parse(discoveryUrl, response.body)
-    }.onFailure { if (it is CancellationException) throw it }
+        return if (official) {
+            ServerDiscoveryPolicy.parseOfficial(discoveryUrl, response.body)
+        } else {
+            ServerDiscoveryPolicy.parse(discoveryUrl, response.body)
+        }
+    }
+}
+
+internal object OfficialBackendBootstrap {
+    private val mutex = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun ensureConfigured(): Boolean {
+        if (SupabaseProvider.isConfigured()) return true
+        mutex.lock()
+        return try {
+            if (SupabaseProvider.isConfigured()) return true
+            val discovered = ServerDiscoveryService.discoverOfficial().getOrElse { error ->
+                co.touchlab.kermit.Logger.withTag("OfficialBackendBootstrap")
+                    .w(error) { "Failed to discover official backend from ${ServerDiscoveryPolicy.officialDiscoveryUrl}" }
+                return false
+            }
+            val applied = ServerConfigurationRepository.applyDiscoveredOfficial(discovered)
+            if (applied) {
+                SupabaseProvider.reset()
+            }
+            SupabaseProvider.isConfigured()
+        } finally {
+            mutex.unlock()
+        }
+    }
 }

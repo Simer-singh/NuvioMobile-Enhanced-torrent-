@@ -185,8 +185,10 @@ object AvatarRepository {
 
     private suspend fun fetchStandardCatalog() {
         if (standardFetchInFlight) return
-        if (!SupabaseProvider.isConfigured()) {
-            log.w { "Avatar catalog unavailable: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY; using local color avatars" }
+        if (!SupabaseProvider.isConfigured() &&
+            !com.nuvio.app.core.network.OfficialBackendBootstrap.ensureConfigured()
+        ) {
+            log.w { "Avatar catalog unavailable: missing NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY; using built-in icon avatars" }
             _isLoading.value = false
             _loadFailed.value = true
             publishCatalog()
